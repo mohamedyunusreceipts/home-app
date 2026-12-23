@@ -99,14 +99,20 @@ describe('sendPushToUser — pruning + counters', () => {
     expect(result.attempted).toBe(3)
     expect(result.sent).toBe(1)
     expect(result.pruned).toBe(1)
-    expect(sendNotificationMock).toHaveBeenCalledTimes(3)
+    // Only the server hiccup is worth a second try.
+    const tries = (endpoint: string) =>
+      sendNotificationMock.mock.calls.filter(([sub]) => sub.endpoint === endpoint).length
+    expect([goodEndpoint, goneEndpoint, transientEndpoint].map(tries)).toEqual([1, 1, 2])
 
     const { data: remaining } = await service
       .from('push_subscriptions')
-      .select('endpoint')
+      .select('endpoint, last_success_at, last_error')
       .eq('user_id', user.id)
     const endpoints = (remaining ?? []).map((r) => r.endpoint).sort()
     expect(endpoints).toEqual([goodEndpoint, transientEndpoint].sort())
+    const row = (endpoint: string) => remaining!.find((r) => r.endpoint === endpoint)!
+    expect(row(goodEndpoint).last_success_at).not.toBeNull()
+    expect(row(transientEndpoint).last_error).toBe('Push service replied 500')
   })
 
   it('no-ops with skipped=true when VAPID is not configured', async () => {
