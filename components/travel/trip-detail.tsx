@@ -1,9 +1,12 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { useShell } from '@/components/shell/shell-context'
+import { ConfirmButton, fields, useAction } from '@/components/calendar/action-ui'
 import { formatZar, formatDate, formatDayLabel } from '@/components/travel/format'
 import { TRIP_DOC_KINDS } from '@/components/travel/map'
 import type {
@@ -55,31 +58,53 @@ export type TripDetailData = {
   packingItems: PackingItemRow[]
   docs: TripDocRow[]
   outfits: TripOutfitRow[]
+  /** Wardrobe items by name; only the user's own current items are pickable. */
+  wardrobe: { id: string; name: string; pickable: boolean }[]
   note: TripNoteRow | null
 }
 
-/** A small inline create form that calls a server action and refreshes on success. */
+/** Runs an add/save action, then clears the form and refreshes the trip. */
 function useSubmit() {
   const router = useRouter()
-  const [error, setError] = useState<string | null>(null)
-  const [pending, setPending] = useState(false)
-  async function run(
+  const { error, pending, run: runAction } = useAction()
+  function run(
     action: (fd: FormData) => Promise<ActionResult>,
     formData: FormData,
     form?: HTMLFormElement,
+    onSaved?: () => void,
   ) {
-    setPending(true)
-    setError(null)
-    const result = await action(formData)
-    setPending(false)
-    if ('error' in result) {
-      setError(result.error)
-      return
-    }
-    form?.reset()
-    router.refresh()
+    runAction(
+      () => action(formData),
+      () => {
+        form?.reset()
+        onSaved?.()
+        router.refresh()
+      },
+    )
   }
   return { error, pending, run }
+}
+
+function RemoveButton({
+  action,
+  id,
+  tripId,
+  name,
+}: {
+  action: (fd: FormData) => Promise<ActionResult>
+  id: string
+  tripId: string
+  name: string
+}) {
+  return (
+    <ConfirmButton
+      action={() => action(fields({ id, trip_id: tripId }))}
+      label="Remove"
+      confirmLabel="Tap again"
+      doneMessage="Removed"
+      ariaLabel={`Remove ${name}`}
+    />
+  )
 }
 
 export function TripDetail(props: TripDetailData) {
@@ -143,13 +168,12 @@ function ItineraryTab({ tripId, itinerary }: TripDetailData) {
                   )}
                   {item.notes && <p className="text-sm text-sage-600">{item.notes}</p>}
                 </div>
-                <form action={deleteItineraryItemAction}>
-                  <input type="hidden" name="id" value={item.id} />
-                  <input type="hidden" name="trip_id" value={tripId} />
-                  <button type="submit" className="text-sm text-terracotta-700">
-                    Remove
-                  </button>
-                </form>
+                <RemoveButton
+                  action={deleteItineraryItemAction}
+                  id={item.id}
+                  tripId={tripId}
+                  name={item.title}
+                />
               </CardContent>
             </Card>
           </li>
@@ -248,13 +272,12 @@ function BudgetTab({ tripId, expenses, budgetTotal }: TripDetailData) {
                     {e.also_count_in_monthly_budget ? ' · counts in monthly budget' : ''}
                   </p>
                 </div>
-                <form action={deleteExpenseAction}>
-                  <input type="hidden" name="id" value={e.id} />
-                  <input type="hidden" name="trip_id" value={tripId} />
-                  <button type="submit" className="text-sm text-terracotta-700">
-                    Remove
-                  </button>
-                </form>
+                <RemoveButton
+                  action={deleteExpenseAction}
+                  id={e.id}
+                  tripId={tripId}
+                  name={formatZar(e.amount)}
+                />
               </CardContent>
             </Card>
           </li>
@@ -311,6 +334,57 @@ function BudgetTab({ tripId, expenses, budgetTotal }: TripDetailData) {
 
 // ── Packing ─────────────────────────────────────────────────────────────────
 
+function PackedToggle({
+  item,
+  tripId,
+  members,
+}: {
+  item: PackingItemRow
+  tripId: string
+  members: TripDetailData['members']
+}) {
+  const { showToast } = useShell()
+  const { pending, run } = useAction()
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={item.packed}
+      disabled={pending}
+      onClick={() =>
+        run(
+          () =>
+            togglePackedAction(
+              fields({ id: item.id, trip_id: tripId, packed: String(!item.packed) }),
+            ),
+          undefined,
+          showToast,
+        )
+      }
+      className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2.5 text-left disabled:opacity-60"
+    >
+      <span
+        className={
+          item.packed
+            ? 'flex size-5 shrink-0 items-center justify-center rounded border border-terracotta-600 bg-terracotta-600 text-[12px] text-cream-50'
+            : 'flex size-5 shrink-0 items-center justify-center rounded border border-sage-400'
+        }
+        aria-hidden
+      >
+        {item.packed ? '✓' : ''}
+      </span>
+      <span
+        className={item.packed ? 'text-sm text-sage-500 line-through' : 'text-sm text-sage-900'}
+      >
+        {item.name}
+        {item.packed && item.packed_by_user_id
+          ? ` (${memberLabel(members, item.packed_by_user_id)})`
+          : ''}
+      </span>
+    </button>
+  )
+}
+
 function PackingTab({ tripId, packingLists, packingItems, members }: TripDetailData) {
   const { error, pending, run } = useSubmit()
   return (
@@ -330,42 +404,13 @@ function PackingTab({ tripId, packingLists, packingItems, members }: TripDetailD
                 )}
                 {items.map((item) => (
                   <li key={item.id} className="flex items-center justify-between gap-2">
-                    <form action={togglePackedAction} className="flex items-center gap-2">
-                      <input type="hidden" name="id" value={item.id} />
-                      <input type="hidden" name="trip_id" value={tripId} />
-                      <input type="hidden" name="packed" value={String(!item.packed)} />
-                      <button type="submit" className="flex items-center gap-2 text-left">
-                        <span
-                          className={
-                            item.packed
-                              ? 'flex h-4 w-4 items-center justify-center rounded border border-terracotta-600 bg-terracotta-600 text-[10px] text-cream-50'
-                              : 'flex h-4 w-4 items-center justify-center rounded border border-sage-400'
-                          }
-                          aria-hidden
-                        >
-                          {item.packed ? '✓' : ''}
-                        </span>
-                        <span
-                          className={
-                            item.packed
-                              ? 'text-sm text-sage-500 line-through'
-                              : 'text-sm text-sage-900'
-                          }
-                        >
-                          {item.name}
-                          {item.packed && item.packed_by_user_id
-                            ? ` (${memberLabel(members, item.packed_by_user_id)})`
-                            : ''}
-                        </span>
-                      </button>
-                    </form>
-                    <form action={deletePackingItemAction}>
-                      <input type="hidden" name="id" value={item.id} />
-                      <input type="hidden" name="trip_id" value={tripId} />
-                      <button type="submit" className="text-xs text-terracotta-700">
-                        Remove
-                      </button>
-                    </form>
+                    <PackedToggle item={item} tripId={tripId} members={members} />
+                    <RemoveButton
+                      action={deletePackingItemAction}
+                      id={item.id}
+                      tripId={tripId}
+                      name={item.name}
+                    />
                   </li>
                 ))}
               </ul>
@@ -473,17 +518,27 @@ function DocumentsTab({ tripId, docs }: TripDetailData) {
                 <div>
                   <p className="text-sm font-medium capitalize text-sage-900">{doc.kind}</p>
                   <p className="text-sm text-sage-600">
-                    {doc.drive_file_id ? 'File attached' : 'No file attached'}
+                    {doc.drive_file_id ? (
+                      <a
+                        href={`https://drive.google.com/file/d/${encodeURIComponent(doc.drive_file_id)}/view`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-medium text-terracotta-700 underline"
+                      >
+                        Open file
+                      </a>
+                    ) : (
+                      'No file attached'
+                    )}
                     {doc.expiry_date ? ` · expires ${formatDate(doc.expiry_date)}` : ''}
                   </p>
                 </div>
-                <form action={deleteTripDocAction}>
-                  <input type="hidden" name="id" value={doc.id} />
-                  <input type="hidden" name="trip_id" value={tripId} />
-                  <button type="submit" className="text-sm text-terracotta-700">
-                    Remove
-                  </button>
-                </form>
+                <RemoveButton
+                  action={deleteTripDocAction}
+                  id={doc.id}
+                  tripId={tripId}
+                  name={doc.kind}
+                />
               </CardContent>
             </Card>
           </li>
@@ -493,7 +548,11 @@ function DocumentsTab({ tripId, docs }: TripDetailData) {
       <form
         onSubmit={(ev) => {
           ev.preventDefault()
-          run(addTripDocAction, new FormData(ev.currentTarget), ev.currentTarget)
+          run(addTripDocAction, new FormData(ev.currentTarget), ev.currentTarget, () => {
+            // The next document must not inherit this one's file.
+            setDriveFileId('')
+            setUploadStatus('idle')
+          })
         }}
         className="space-y-3 rounded-md border border-sage-200 p-4"
       >
@@ -538,8 +597,8 @@ function DocumentsTab({ tripId, docs }: TripDetailData) {
           </p>
         )}
         {error && <p className="text-sm text-terracotta-700">{error}</p>}
-        <Button type="submit" disabled={pending}>
-          {pending ? 'Saving…' : 'Add document'}
+        <Button type="submit" disabled={pending || uploadStatus === 'uploading'}>
+          {uploadStatus === 'uploading' ? 'Uploading…' : pending ? 'Saving…' : 'Add document'}
         </Button>
       </form>
     </div>
@@ -548,13 +607,14 @@ function DocumentsTab({ tripId, docs }: TripDetailData) {
 
 // ── Outfits ─────────────────────────────────────────────────────────────────
 
-function OutfitsTab({ tripId, outfits }: TripDetailData) {
+function OutfitsTab({ tripId, outfits, wardrobe }: TripDetailData) {
   const { error, pending, run } = useSubmit()
+  const names = new Map(wardrobe.map((w) => [w.id, w.name]))
+  const pickable = wardrobe.filter((w) => w.pickable)
   return (
     <div className="space-y-4">
       <p className="text-sm text-sage-600">
-        Assign wardrobe item ids to a day. The wardrobe lives in another module, so
-        outfits store item ids only — item details show once the wardrobe module is open.
+        Choose what to wear each day from the items in your wardrobe.
       </p>
       <ul className="space-y-2">
         {outfits.length === 0 && (
@@ -566,46 +626,66 @@ function OutfitsTab({ tripId, outfits }: TripDetailData) {
               <CardContent className="flex items-start justify-between gap-3 p-3">
                 <div>
                   <p className="text-sm font-medium text-sage-900">{formatDayLabel(o.day)}</p>
-                  <p className="break-all text-xs text-sage-600">
-                    {o.wardrobe_item_ids.length === 0
-                      ? 'No items'
-                      : `${o.wardrobe_item_ids.length} item(s): ${o.wardrobe_item_ids.join(', ')}`}
+                  <p className="text-sm text-sage-600">
+                    {o.wardrobe_item_ids.map((id) => names.get(id) ?? 'Private item').join(', ') ||
+                      'No items'}
                   </p>
                 </div>
-                <form action={deleteOutfitAction}>
-                  <input type="hidden" name="id" value={o.id} />
-                  <input type="hidden" name="trip_id" value={tripId} />
-                  <button type="submit" className="text-sm text-terracotta-700">
-                    Remove
-                  </button>
-                </form>
+                <RemoveButton
+                  action={deleteOutfitAction}
+                  id={o.id}
+                  tripId={tripId}
+                  name={`outfit for ${formatDayLabel(o.day)}`}
+                />
               </CardContent>
             </Card>
           </li>
         ))}
       </ul>
 
-      <form
-        onSubmit={(ev) => {
-          ev.preventDefault()
-          run(saveOutfitAction, new FormData(ev.currentTarget), ev.currentTarget)
-        }}
-        className="space-y-3 rounded-md border border-sage-200 p-4"
-      >
-        <input type="hidden" name="trip_id" value={tripId} />
-        <input name="day" type="date" required className={inputClass} disabled={pending} />
-        <textarea
-          name="wardrobe_item_ids"
-          rows={2}
-          placeholder="Wardrobe item ids, comma or space separated"
-          className={inputClass}
-          disabled={pending}
-        />
-        {error && <p className="text-sm text-terracotta-700">{error}</p>}
-        <Button type="submit" disabled={pending}>
-          {pending ? 'Saving…' : 'Add outfit plan'}
-        </Button>
-      </form>
+      {pickable.length === 0 ? (
+        <p className="text-sm text-sage-600">
+          Your wardrobe is empty.{' '}
+          <Link href="/wardrobe/items/new" className="font-medium text-terracotta-700 underline">
+            Add an item
+          </Link>{' '}
+          to start planning outfits.
+        </p>
+      ) : (
+        <form
+          onSubmit={(ev) => {
+            ev.preventDefault()
+            run(saveOutfitAction, new FormData(ev.currentTarget), ev.currentTarget)
+          }}
+          className="space-y-3 rounded-md border border-sage-200 p-4"
+        >
+          <input type="hidden" name="trip_id" value={tripId} />
+          <input name="day" type="date" required className={inputClass} disabled={pending} />
+          <fieldset disabled={pending}>
+            <legend className="text-sm font-medium text-sage-800">Items</legend>
+            <div className="mt-1 max-h-64 overflow-y-auto rounded-md border border-sage-300 bg-cream-50 px-3">
+              {pickable.map((w) => (
+                <label
+                  key={w.id}
+                  className="flex min-h-[44px] items-center gap-2.5 text-sm text-sage-900"
+                >
+                  <input
+                    type="checkbox"
+                    name="wardrobe_item_ids"
+                    value={w.id}
+                    className="size-5 shrink-0 accent-terracotta-500"
+                  />
+                  {w.name}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {error && <p className="text-sm text-terracotta-700">{error}</p>}
+          <Button type="submit" disabled={pending}>
+            {pending ? 'Saving…' : 'Add outfit plan'}
+          </Button>
+        </form>
+      )}
     </div>
   )
 }
@@ -617,11 +697,10 @@ function NotesTab({ tripId, note }: TripDetailData) {
   const [saved, setSaved] = useState(false)
   return (
     <form
-      onSubmit={async (ev) => {
+      onSubmit={(ev) => {
         ev.preventDefault()
         setSaved(false)
-        await run(saveTripNotesAction, new FormData(ev.currentTarget))
-        setSaved(true)
+        run(saveTripNotesAction, new FormData(ev.currentTarget), undefined, () => setSaved(true))
       }}
       className="space-y-3"
     >

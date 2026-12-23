@@ -1,5 +1,16 @@
 import { describe, it, expect } from 'vitest'
-import { buildMonthGrid, bucketByDay, stepMonth, dayKeyOf } from '@/components/calendar/month'
+import {
+  addDays,
+  buildAgenda,
+  buildMonthGrid,
+  buildUpcoming,
+  buildWeekStrip,
+  bucketByDay,
+  dayKeyOf,
+  stepMonth,
+  weekStart,
+  whenLabel,
+} from '@/components/calendar/month'
 import type { CalendarEventRow } from '@/components/calendar/types'
 
 describe('buildMonthGrid', () => {
@@ -84,5 +95,59 @@ describe('bucketByDay', () => {
       row({ all_day: false, start: '2026-07-09T12:00:00.000Z', end: '2026-07-09T13:00:00.000Z' }),
     ])
     expect([...map.keys()]).toEqual([dayKeyOf('2026-07-09T12:00:00.000Z')])
+  })
+})
+
+describe('week navigation', () => {
+  const manual = (id: string, start: string, end: string, allDay: boolean): CalendarEventRow => ({
+    household_id: 'h',
+    source: 'manual',
+    source_id: id,
+    title: id,
+    start,
+    end,
+    all_day: allDay,
+    category: 'manual',
+    link: null,
+  })
+  // 3–5 March 2027, all day: midnight SAST on the 3rd to midnight SAST on the 6th.
+  const conference = manual('conf', '2027-03-02T22:00:00Z', '2027-03-05T22:00:00Z', true)
+  const dinner = manual('dinner', '2027-03-20T17:00:00Z', '2027-03-20T19:00:00Z', false)
+
+  it('steps days and finds Mondays across a year boundary', () => {
+    expect(addDays('2026-12-30', 7)).toBe('2027-01-06')
+    expect(weekStart('2027-01-03')).toBe('2026-12-28') // a Sunday
+    expect(weekStart('2026-12-28')).toBe('2026-12-28')
+  })
+
+  it('shows a future week with today marked only in its own week', () => {
+    const strip = buildWeekStrip(bucketByDay([conference]), '2027-03-01', '2026-12-23')
+    expect(strip.map((d) => d.key)[0]).toBe('2027-03-01')
+    expect(strip.some((d) => d.isToday)).toBe(false)
+    expect(strip.filter((d) => d.hasEvents).map((d) => d.day)).toEqual([3, 4, 5])
+  })
+
+  it('lists the events of a future week', () => {
+    const agenda = buildAgenda(bucketByDay([conference, dinner]), '2027-03-15')
+    expect(agenda.map((d) => d.key)).toEqual(['2027-03-15', '2027-03-20'])
+  })
+
+  it('lists later events by month, leaving out routine categories', () => {
+    const bill: CalendarEventRow = { ...dinner, source: 'bills', category: 'bills' }
+    const april = manual('april', '2027-04-01T08:00:00Z', '2027-04-01T09:00:00Z', false)
+    const months = buildUpcoming([april, bill, dinner, conference], '2027-03-07')
+    expect(months.map((m) => [m.label, m.events.map((e) => e.row.source_id)])).toEqual([
+      ['MARCH 2027', ['dinner']],
+      ['APRIL 2027', ['april']],
+    ])
+    expect(buildUpcoming([april, dinner], '2027-03-07', 1)).toHaveLength(1)
+  })
+
+  it('describes multi-day events by their last day, not the exclusive end', () => {
+    const label = whenLabel(conference)
+    expect(label).toMatch(/3 Mar/)
+    expect(label).toMatch(/5 Mar/)
+    expect(label).not.toMatch(/6 Mar/)
+    expect(whenLabel(dinner)).toContain('19:00–21:00')
   })
 })

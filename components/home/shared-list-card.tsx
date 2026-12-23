@@ -1,65 +1,71 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useState, useTransition, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardTitle } from '@/components/ui/card'
+import { inputCls } from '@/components/money/ui'
+import { useShell } from '@/components/shell/shell-context'
+import { addSharedListItemAction, setSharedListItemAction } from '@/app/(app)/home/actions'
 import type { SharedListItem } from '@/components/home/map'
 
-type ActionResult = { error: string } | { success: true }
-
-/**
- * Renders one shared list with tappable checkbox items. Toggling an item calls
- * the server action with the list id + item index; the jsonb array is updated
- * server-side and the page revalidated.
- */
+/** One shared list: tap an item to tick it, type at the bottom to add more. */
 export function SharedListCard({
   id,
   name,
   items,
-  toggleAction,
+  edit,
 }: {
   id: string
   name: string
   items: SharedListItem[]
-  toggleAction: (listId: string, index: number) => Promise<ActionResult>
+  /** The list's edit control. */
+  edit: ReactNode
 }) {
   const router = useRouter()
+  const { showToast } = useShell()
   const [isPending, startTransition] = useTransition()
-  const [error, setError] = useState<string | null>(null)
+  const [text, setText] = useState('')
 
-  function toggle(index: number) {
-    setError(null)
+  function run(action: () => ReturnType<typeof addSharedListItemAction>, onOk?: () => void) {
     startTransition(async () => {
-      const result = await toggleAction(id, index)
-      if ('error' in result) {
-        setError(result.error)
-        return
-      }
+      const result = await action().catch(() => ({
+        error: 'That didn’t save. Check your connection.',
+      }))
+      if ('error' in result) showToast(result.error)
+      else onOk?.()
       router.refresh()
     })
   }
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle className="font-serif text-terracotta-700">{name}</CardTitle>
-      </CardHeader>
+      {/* Not CardHeader: it is a size container, which would trap the edit sheet. */}
+      <div className="flex items-center justify-between gap-3 px-4">
+        <CardTitle className="min-w-0 font-serif break-words text-terracotta-700">{name}</CardTitle>
+        {edit}
+      </div>
       <CardContent className="space-y-2">
         {items.length === 0 ? (
           <p className="text-sage-600">This list is empty.</p>
         ) : (
-          <ul className="space-y-1.5">
+          <ul>
             {items.map((item, index) => (
               <li key={index}>
-                <label className="flex cursor-pointer items-center gap-2 text-sage-800">
+                <label className="flex min-h-[44px] cursor-pointer items-center gap-3 text-base text-sage-800">
                   <input
                     type="checkbox"
                     checked={item.checked}
-                    onChange={() => toggle(index)}
+                    onChange={(e) => {
+                      const checked = e.target.checked
+                      run(() => setSharedListItemAction(id, index, item.text, checked))
+                    }}
                     disabled={isPending}
-                    className="size-4 accent-terracotta-400"
+                    className="size-5 shrink-0 accent-terracotta-400"
                   />
-                  <span className={item.checked ? 'text-sage-400 line-through' : ''}>
+                  <span
+                    className={`min-w-0 break-words ${item.checked ? 'text-sage-400 line-through' : ''}`}
+                  >
                     {item.text}
                   </span>
                 </label>
@@ -67,11 +73,27 @@ export function SharedListCard({
             ))}
           </ul>
         )}
-        {error && (
-          <p className="text-sm text-terracotta-700" role="alert">
-            {error}
-          </p>
-        )}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            run(() => addSharedListItemAction(id, text), () => setText(''))
+          }}
+          className="flex gap-2"
+        >
+          <input
+            type="text"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            required
+            maxLength={200}
+            aria-label={`Add an item to ${name}`}
+            placeholder="Add an item"
+            className={inputCls}
+          />
+          <Button type="submit" disabled={isPending} className="h-[46px] px-4">
+            Add
+          </Button>
+        </form>
       </CardContent>
     </Card>
   )

@@ -166,16 +166,30 @@ export interface WeekStripDay {
 
 const WEEKDAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
 
+/** Move a 'YYYY-MM-DD' key by a number of days. */
+export function addDays(key: string, days: number): string {
+  const d = new Date(`${key}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + days)
+  return d.toISOString().slice(0, 10)
+}
+
+/** The Monday of the week containing `key`. */
+export function weekStart(key: string): string {
+  const dow = new Date(`${key}T00:00:00Z`).getUTCDay()
+  return addDays(key, -((dow + 6) % 7))
+}
+
 /**
- * The Monday–Sunday week containing `todayKey`, as 7 day cells. `byDay` buckets
+ * The Monday–Sunday week containing `anchor`, as 7 day cells. `byDay` buckets
  * (from bucketByDay) drive the per-day event dot; a birthday on a day marks it
  * special (terracotta dot) rather than normal (sage).
  */
 export function buildWeekStrip(
   byDay: Map<string, CalendarEventRow[]>,
-  today: string = todayKey(),
+  anchor: string = todayKey(),
+  today: string = anchor,
 ): WeekStripDay[] {
-  const [ty, tm, td] = today.split('-').map(Number)
+  const [ty, tm, td] = anchor.split('-').map(Number)
   const base = new Date(Date.UTC(ty!, tm! - 1, td!))
   // Monday-start offset: JS getUTCDay 0=Sun..6=Sat → Mon=0..Sun=6.
   const offset = (base.getUTCDay() + 6) % 7
@@ -243,7 +257,7 @@ function startMinutes(row: CalendarEventRow): number {
 }
 
 /** "HH:MM" start label (app timezone). */
-export function timeLabelOf(row: CalendarEventRow): string {
+export function timeLabelOf(row: Pick<CalendarEventRow, 'start' | 'all_day'>): string {
   if (row.all_day) return 'All day'
   return new Intl.DateTimeFormat('en-GB', {
     timeZone: TZ,
@@ -254,10 +268,10 @@ export function timeLabelOf(row: CalendarEventRow): string {
 }
 
 /**
- * Group buckets into agenda days from `today` through the end of today's
- * Mon–Sun week (inclusive). Empty days are dropped. The first returned day is
- * today (even if it has no events, so the agenda can show "TODAY ·" with an
- * empty state). Each day's events are time-sorted, all-day first.
+ * Group buckets into agenda days from `today` (or any selected day) through the
+ * end of its Mon–Sun week (inclusive). Empty days are dropped, except the first,
+ * so the agenda can show an empty state for the selected day. Each day's events
+ * are time-sorted, all-day first.
  */
 export function buildAgenda(
   byDay: Map<string, CalendarEventRow[]>,
@@ -284,6 +298,69 @@ export function buildAgenda(
     }
   }
   return out
+}
+
+export interface UpcomingMonth {
+  /** "JANUARY 2027" */
+  label: string
+  events: { row: CalendarEventRow; key: string; label: string }[]
+}
+
+/** Categories worth listing weeks ahead; bills, chores and meals recur too often. */
+const UPCOMING_CATEGORIES = new Set(['manual', 'trips', 'birthdays'])
+
+/**
+ * Events starting after `afterKey`, soonest first and grouped by month, so that
+ * anything booked further ahead than the week on screen can still be found.
+ */
+export function buildUpcoming(
+  rows: CalendarEventRow[],
+  afterKey: string,
+  limit = Infinity,
+): UpcomingMonth[] {
+  const upcoming = rows
+    .filter((row) => UPCOMING_CATEGORIES.has(row.category))
+    .map((row) => ({ row, key: dayKeyOf(row.start) }))
+    .filter((e) => e.key > afterKey)
+    .sort((a, b) =>
+      a.key === b.key ? startMinutes(a.row) - startMinutes(b.row) : a.key < b.key ? -1 : 1,
+    )
+    .slice(0, limit)
+
+  const months: UpcomingMonth[] = []
+  for (const { row, key } of upcoming) {
+    const [y, m, d] = key.split('-').map(Number)
+    const label = monthLabelUpper(y!, m!)
+    if (months.at(-1)?.label !== label) months.push({ label, events: [] })
+    months.at(-1)!.events.push({ row, key, label: `${dowOf(key)} ${d}` })
+  }
+  return months
+}
+
+const LONG_DAY = new Intl.DateTimeFormat('en-ZA', {
+  timeZone: TZ,
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+})
+
+/** When an event happens, e.g. "Fri, 3 Jul 2026 – Sun, 5 Jul 2026 · All day". */
+export function whenLabel(row: CalendarEventRow): string {
+  const startKey = dayKeyOf(row.start)
+  const startDay = LONG_DAY.format(new Date(row.start))
+  if (row.all_day) {
+    // `end` is exclusive for all-day rows, so step back to the last day.
+    const lastKey = row.end ? addDays(dayKeyOf(row.end), -1) : startKey
+    if (lastKey <= startKey) return `${startDay} · All day`
+    return `${startDay} – ${LONG_DAY.format(new Date(`${lastKey}T00:00:00Z`))} · All day`
+  }
+  const startTime = timeLabelOf(row)
+  if (!row.end || row.end === row.start) return `${startDay} · ${startTime}`
+  const endTime = timeLabelOf({ ...row, start: row.end })
+  return dayKeyOf(row.end) === startKey
+    ? `${startDay} · ${startTime}–${endTime}`
+    : `${startDay} ${startTime} – ${LONG_DAY.format(new Date(row.end))} ${endTime}`
 }
 
 /** Step a 1-based {year, month} by ±1 month, rolling the year over. */

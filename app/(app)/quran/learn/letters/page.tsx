@@ -13,11 +13,11 @@ export default async function LettersLessonPage() {
   return (
     <main className="min-h-screen px-[22px] pt-2 pb-[120px]">
       <div className="mx-auto max-w-2xl">
-        <ScreenHeader title="Letters" />
+        <ScreenHeader title="Letters" backHref="/quran" backLabel="Back to Qur’an" />
 
         <section className="mb-3 rounded-[20px] bg-[#C77B5C] p-[18px] text-cream-50">
-          <p className="text-[11px] font-semibold tracking-[0.07em] text-cream-50/85 uppercase">
-            Level 1 · Ḥurūf
+          <p className="text-[14px] font-semibold text-cream-50/85">
+            Letter chart
           </p>
           <p className="mt-1.5 text-[14px] leading-relaxed text-cream-50/95">
             The Arabic alphabet has 28 letters. Learn to recognise and name each one,
@@ -26,9 +26,8 @@ export default async function LettersLessonPage() {
           </p>
         </section>
 
-        <p className="mb-3 rounded-[14px] border border-cream-300 bg-cream-100/60 px-4 py-2.5 text-[12px] text-[#8a7163]">
-          Letter audio is coming soon. For now, use the transliteration under each letter
-          as a sounding guide.
+        <p className="mb-3 rounded-[14px] border border-cream-300 bg-cream-100/60 px-4 py-2.5 text-[14px] text-[#8a7163]">
+          To hear each letter inside a word, open lessons 1 to 3.
         </p>
 
         <LettersClient />

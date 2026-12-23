@@ -35,7 +35,22 @@ describe('buildICalendar', () => {
   it('renders all-day events as VALUE=DATE', () => {
     const ics = buildICalendar([baseRow({ all_day: true })])
     expect(ics).toContain('DTSTART;VALUE=DATE:20260626')
-    expect(ics).toContain('DTEND;VALUE=DATE:20260626')
+    // DTEND is exclusive, so a single day ends on the next date.
+    expect(ics).toContain('DTEND;VALUE=DATE:20260627')
+  })
+
+  it('keeps every day of a multi-day all-day event anchored to SAST midnight', () => {
+    // 3–5 July inclusive: the view emits midnight SAST on the 3rd and the 6th.
+    const ics = buildICalendar([
+      baseRow({
+        source: 'manual',
+        category: 'manual',
+        start: '2026-07-02T22:00:00.000Z',
+        end: '2026-07-05T22:00:00.000Z',
+      }),
+    ])
+    expect(ics).toContain('DTSTART;VALUE=DATE:20260703')
+    expect(ics).toContain('DTEND;VALUE=DATE:20260706')
   })
 
   it('renders timed events as UTC date-times', () => {

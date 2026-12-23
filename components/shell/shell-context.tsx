@@ -10,7 +10,7 @@ export type ShellSheet = null | 'quick' | 'more'
  * The shared shell contract every Today / module screen relies on.
  *
  *  - showToast(message)  — show ONE toast at a time (replaces any current one),
- *                          auto-dismisses after 1900ms. README toast spec.
+ *                          auto-dismisses once there's been time to read it.
  *  - openQuickAdd()      — open the quick-add bottom sheet.
  *  - openMore()          — open the More (overflow modules) bottom sheet.
  *  - closeSheet()        — dismiss whichever sheet is open.
@@ -26,7 +26,8 @@ export type ShellContextValue = {
 
 const ShellContext = createContext<ShellContextValue | null>(null)
 
-const TOAST_DURATION_MS = 1900
+/** Long enough to read: a base plus a little per character. */
+const toastMs = (message: string) => Math.min(7000, 1800 + message.length * 45)
 
 export function ShellProvider({ children }: { children: React.ReactNode }) {
   const [sheet, setSheet] = useState<ShellSheet>(null)
@@ -39,7 +40,7 @@ export function ShellProvider({ children }: { children: React.ReactNode }) {
     timerRef.current = setTimeout(() => {
       setToast(null)
       timerRef.current = null
-    }, TOAST_DURATION_MS)
+    }, toastMs(message))
   }, [])
 
   const openQuickAdd = useCallback(() => setSheet('quick'), [])

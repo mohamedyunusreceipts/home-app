@@ -1,10 +1,10 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { Button } from '@/components/ui/button'
+import { ScreenHeader } from '@/components/shell/screen-header'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
 import { formatDate, formatZarRounded } from '@/components/travel/format'
-import { TRIP_STATUS_LABELS } from '@/components/travel/map'
+import { TRIP_STATUS_LABELS, wardrobeItemName } from '@/components/travel/map'
 import type {
   TripRow,
   ItineraryItemRow,
@@ -14,6 +14,7 @@ import type {
   TripDocRow,
   TripOutfitRow,
   TripNoteRow,
+  TripWardrobeRow,
 } from '@/components/travel/map'
 import { TripDetail } from '@/components/travel/trip-detail'
 
@@ -23,7 +24,7 @@ export default async function TripDetailPage({
   params: Promise<{ tripId: string }>
 }) {
   const { tripId } = await params
-  const { householdId } = await requireHousehold()
+  const { user, householdId } = await requireHousehold()
   const supabase = await createClient()
 
   const { data: trip } = await supabase
@@ -46,6 +47,7 @@ export default async function TripDetailPage({
     { data: outfits },
     { data: note },
     { data: memberRows },
+    { data: wardrobeRows },
   ] = await Promise.all([
     supabase
       .from('trip_itinerary_items')
@@ -95,6 +97,14 @@ export default async function TripDetailPage({
       .from('profiles')
       .select('id, display_name, email')
       .returns<{ id: string; display_name: string | null; email: string }[]>(),
+    // Names for the outfit planner. RLS leaves out anything the partner keeps
+    // private; deleted items are kept so old plans still read properly.
+    supabase
+      .from('wardrobe_items')
+      .select('id, owner_user_id, category, color, brand, deleted_at')
+      .eq('household_id', householdId)
+      .order('category', { ascending: true })
+      .returns<TripWardrobeRow[]>(),
   ])
 
   const listIds = (packingLists ?? []).map((l) => l.id)
@@ -115,31 +125,39 @@ export default async function TripDetailPage({
     label: m.display_name ?? m.email,
   }))
 
+  const wardrobe = (wardrobeRows ?? []).map((w) => ({
+    id: w.id,
+    name: wardrobeItemName(w),
+    pickable: w.owner_user_id === user.id && w.deleted_at == null,
+  }))
+
   return (
-    <main className="min-h-screen p-8 pb-28">
+    <main className="min-h-screen px-[22px] pt-2 pb-[120px]">
       <div className="mx-auto max-w-3xl space-y-6">
-        <header className="space-y-2">
-          <Link href="/travel" className="text-sm text-sage-600 hover:text-terracotta-700">
-            ← Back to trips
-          </Link>
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h1 className="font-serif text-3xl text-terracotta-700">{trip.name}</h1>
-              <p className="text-sage-600">
-                {trip.destination ? `${trip.destination} · ` : ''}
-                {TRIP_STATUS_LABELS[trip.status]}
-                {trip.start_date ? ` · ${formatDate(trip.start_date)}` : ''}
-                {trip.end_date ? ` – ${formatDate(trip.end_date)}` : ''}
-                {trip.budget_total != null
-                  ? ` · ${formatZarRounded(trip.budget_total)} budget`
-                  : ''}
-              </p>
-            </div>
-            <Link href={`/travel/${trip.id}/edit`}>
-              <Button variant="outline">Edit trip</Button>
-            </Link>
-          </div>
-        </header>
+        <div>
+          <ScreenHeader
+            title={trip.name}
+            backHref="/travel"
+            backLabel="Back to Travel"
+            action={
+              <Link
+                href={`/travel/${trip.id}/edit`}
+                className="inline-flex min-h-[44px] items-center rounded-full border border-cream-300 bg-cream-50 px-4 text-[13px] font-semibold whitespace-nowrap text-[#793F2D]"
+              >
+                Edit
+              </Link>
+            }
+          />
+          <p className="text-sage-600">
+            {trip.destination ? `${trip.destination} · ` : ''}
+            {TRIP_STATUS_LABELS[trip.status]}
+            {trip.start_date ? ` · ${formatDate(trip.start_date)}` : ''}
+            {trip.end_date ? ` – ${formatDate(trip.end_date)}` : ''}
+            {trip.budget_total != null
+              ? ` · ${formatZarRounded(trip.budget_total)} budget`
+              : ''}
+          </p>
+        </div>
 
         <TripDetail
           tripId={trip.id}
@@ -151,6 +169,7 @@ export default async function TripDetailPage({
           packingItems={packingItems}
           docs={docs ?? []}
           outfits={outfits ?? []}
+          wardrobe={wardrobe}
           note={note ?? null}
         />
       </div>

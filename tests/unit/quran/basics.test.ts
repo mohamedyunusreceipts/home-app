@@ -7,6 +7,8 @@ import {
   ZWJ,
 } from '@/lib/quran/basics'
 import { TAJWEED_RULES } from '@/lib/quran/tajweed'
+import { refWords } from '@/lib/quran/resolve-lesson'
+import { meemRule, noonRule } from '@/lib/quran/rules'
 import { getSurah } from '@/lib/quran/surahs'
 
 describe('Qur’an basics — letters', () => {
@@ -88,6 +90,28 @@ describe('Tajwīd rules', () => {
           `rule ${rule.id}: ayah ${ex.surah}:${ex.ayah} missing`,
         ).toBeDefined()
         expect(ex.note.trim().length).toBeGreaterThan(0)
+      }
+    }
+  })
+
+  it('every example points at words that follow its rule', () => {
+    const shows: Record<string, (a: string, b: string) => boolean> = {
+      izhar: (a, b) => (b ? noonRule(a, b) === 'clear' : /ن\u0652[ءأإهعحغخ]/.test(a)),
+      idgham: (a, b) => ['merge-nasal', 'merge-plain'].includes(noonRule(a, b) ?? ''),
+      iqlab: (a, b) => noonRule(a, b) === 'change',
+      ikhfa: (a, b) => noonRule(a, b) === 'hide',
+      'ikhfa-shafawi': (a, b) => meemRule(a, b) === 'hide',
+      'idgham-shafawi': (a, b) => meemRule(a, b) === 'merge',
+      'izhar-shafawi': (a, b) => meemRule(a, b) === 'clear',
+      'madd-tabii': (a) => /[\u064E\u0670]\u0627|\u0670|\u0650ي(?!\u0652)|\u064Fو(?!\u0652)/.test(a),
+      qalqalah: (a) => /[قطبجد](\u0652|[\u064B-\u0650]$)/.test(a),
+      ghunnah: (a) => /[نم]\u0651/.test(a),
+    }
+    for (const rule of TAJWEED_RULES) {
+      expect(shows[rule.id], rule.id).toBeDefined()
+      for (const ex of rule.examples) {
+        const [first, second = ''] = refWords([ex.surah, ex.ayah, ...ex.words])
+        expect(shows[rule.id]?.(first, second), `${rule.id} ${first} ${second}`).toBe(true)
       }
     }
   })

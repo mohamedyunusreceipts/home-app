@@ -63,18 +63,20 @@ export async function addItineraryItemAction(formData: FormData): Promise<Action
   return { success: true }
 }
 
-export async function deleteItineraryItemAction(formData: FormData): Promise<void> {
+export async function deleteItineraryItemAction(formData: FormData): Promise<ActionResult> {
   const { householdId } = await requireHousehold()
   const supabase = await createClient()
   const id = str(formData, 'id')
   const tripId = str(formData, 'trip_id')
-  if (!id) return
-  await supabase
+  if (!id) return { error: 'Missing id.' }
+  const { error } = await supabase
     .from('trip_itinerary_items')
     .update({ deleted_at: new Date().toISOString() })
     .eq('id', id)
     .eq('household_id', householdId)
+  if (error) return { error: error.message }
   revalidatePath(`/travel/${tripId}`)
+  return { success: true }
 }
 
 // ── Expenses ──────────────────────────────────────────────────────────────
@@ -105,18 +107,20 @@ export async function addExpenseAction(formData: FormData): Promise<ActionResult
   return { success: true }
 }
 
-export async function deleteExpenseAction(formData: FormData): Promise<void> {
+export async function deleteExpenseAction(formData: FormData): Promise<ActionResult> {
   const { householdId } = await requireHousehold()
   const supabase = await createClient()
   const id = str(formData, 'id')
   const tripId = str(formData, 'trip_id')
-  if (!id) return
-  await supabase
+  if (!id) return { error: 'Missing id.' }
+  const { error } = await supabase
     .from('trip_expenses')
     .update({ deleted_at: new Date().toISOString() })
     .eq('id', id)
     .eq('household_id', householdId)
+  if (error) return { error: error.message }
   revalidatePath(`/travel/${tripId}`)
+  return { success: true }
 }
 
 // ── Packing lists & items ────────────────────────────────────────────────────
@@ -158,14 +162,14 @@ export async function addPackingItemAction(formData: FormData): Promise<ActionRe
 }
 
 /** Toggle an item's packed flag. Stamps packed_by to the current user when packing. */
-export async function togglePackedAction(formData: FormData): Promise<void> {
+export async function togglePackedAction(formData: FormData): Promise<ActionResult> {
   const { user, householdId } = await requireHousehold()
   const supabase = await createClient()
   const id = str(formData, 'id')
   const tripId = str(formData, 'trip_id')
   const packed = formData.get('packed') === 'true'
-  if (!id) return
-  await supabase
+  if (!id) return { error: 'Missing id.' }
+  const { error } = await supabase
     .from('packing_items')
     .update({
       packed,
@@ -173,21 +177,25 @@ export async function togglePackedAction(formData: FormData): Promise<void> {
     })
     .eq('id', id)
     .eq('household_id', householdId)
+  if (error) return { error: error.message }
   revalidatePath(`/travel/${tripId}`)
+  return { success: true }
 }
 
-export async function deletePackingItemAction(formData: FormData): Promise<void> {
+export async function deletePackingItemAction(formData: FormData): Promise<ActionResult> {
   const { householdId } = await requireHousehold()
   const supabase = await createClient()
   const id = str(formData, 'id')
   const tripId = str(formData, 'trip_id')
-  if (!id) return
-  await supabase
+  if (!id) return { error: 'Missing id.' }
+  const { error } = await supabase
     .from('packing_items')
     .update({ deleted_at: new Date().toISOString() })
     .eq('id', id)
     .eq('household_id', householdId)
+  if (error) return { error: error.message }
   revalidatePath(`/travel/${tripId}`)
+  return { success: true }
 }
 
 // ── Travel documents ─────────────────────────────────────────────────────────
@@ -223,18 +231,20 @@ export async function addTripDocAction(formData: FormData): Promise<ActionResult
   return { success: true }
 }
 
-export async function deleteTripDocAction(formData: FormData): Promise<void> {
+export async function deleteTripDocAction(formData: FormData): Promise<ActionResult> {
   const { householdId } = await requireHousehold()
   const supabase = await createClient()
   const id = str(formData, 'id')
   const tripId = str(formData, 'trip_id')
-  if (!id) return
-  await supabase
+  if (!id) return { error: 'Missing id.' }
+  const { error } = await supabase
     .from('trip_docs')
     .update({ deleted_at: new Date().toISOString() })
     .eq('id', id)
     .eq('household_id', householdId)
+  if (error) return { error: error.message }
   revalidatePath(`/travel/${tripId}`)
+  return { success: true }
 }
 
 // ── Notes ─────────────────────────────────────────────────────────────────
@@ -272,7 +282,7 @@ export async function saveTripNotesAction(formData: FormData): Promise<ActionRes
 /**
  * Assign wardrobe item ids to a trip day. Cross-module link is by uuid[] ONLY —
  * the wardrobe module owns those rows; we never import it or FK to it (spec §9.5/§9.6).
- * Item ids are entered as a comma/space-separated list of UUIDs.
+ * The form sends one `wardrobe_item_ids` entry per ticked item.
  */
 export async function saveOutfitAction(formData: FormData): Promise<ActionResult> {
   const { householdId } = await requireHousehold()
@@ -286,13 +296,9 @@ export async function saveOutfitAction(formData: FormData): Promise<ActionResult
 
   const UUID_RE =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-  const ids = str(formData, 'wardrobe_item_ids')
-    .split(/[\s,]+/)
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0)
-  const invalid = ids.filter((id) => !UUID_RE.test(id))
-  if (invalid.length > 0)
-    return { error: `Not valid wardrobe item ids: ${invalid.join(', ')}` }
+  const ids = formData.getAll('wardrobe_item_ids').map(String).filter(Boolean)
+  if (ids.length === 0) return { error: 'Please pick at least one item.' }
+  if (ids.some((id) => !UUID_RE.test(id))) return { error: 'Those items are not valid.' }
 
   const { error } = await supabase
     .from('trip_outfits')
@@ -307,16 +313,18 @@ export async function saveOutfitAction(formData: FormData): Promise<ActionResult
   return { success: true }
 }
 
-export async function deleteOutfitAction(formData: FormData): Promise<void> {
+export async function deleteOutfitAction(formData: FormData): Promise<ActionResult> {
   const { householdId } = await requireHousehold()
   const supabase = await createClient()
   const id = str(formData, 'id')
   const tripId = str(formData, 'trip_id')
-  if (!id) return
-  await supabase
+  if (!id) return { error: 'Missing id.' }
+  const { error } = await supabase
     .from('trip_outfits')
     .update({ deleted_at: new Date().toISOString() })
     .eq('id', id)
     .eq('household_id', householdId)
+  if (error) return { error: error.message }
   revalidatePath(`/travel/${tripId}`)
+  return { success: true }
 }

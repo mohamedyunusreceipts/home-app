@@ -1,16 +1,24 @@
 'use client'
 
 import { useState } from 'react'
-import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { Button } from '@/components/ui/button'
-import { addExpenseAction } from './actions'
+import { Field, FormSheet, inputCls, MoneyInput } from '@/components/money/ui'
+import { deleteExpenseAction, saveExpenseAction } from './actions'
 import { parseReceiptResult } from '@/components/money/receipt'
 import type { MemberOption } from '@/components/money/map'
 import type { SplitType } from '@/components/money/split'
 
-const inputClass =
-  'w-full rounded-md border border-sage-300 bg-cream-50 px-3 py-2 text-sage-900 placeholder:text-sage-400 focus:border-terracotta-400 focus:outline-none focus:ring-2 focus:ring-terracotta-200 disabled:opacity-50'
+export interface ExpenseItem {
+  id: string
+  date: string
+  amount: number
+  category: string
+  paidBy: string
+  splitType: SplitType
+  description: string | null
+  receiptFileId: string | null
+  shares: Record<string, number>
+}
 
 type Props = {
   members: MemberOption[]
@@ -18,34 +26,33 @@ type Props = {
   categories: string[]
   /** Today's date as YYYY-MM-DD, computed server-side in the app timezone. */
   today: string
+  /** The expense being edited, or null to add one. */
+  expense: ExpenseItem | null
+  onClose: () => void
 }
 
-export function ExpenseForm({ members, currentUserId, categories, today }: Props) {
-  const router = useRouter()
-  // The other household member (for the split); empty if the household is still
-  // solo (partner hasn't joined yet), in which case splitting isn't possible.
-  const partnerUserId = members.find((m) => m.userId !== currentUserId)?.userId ?? ''
-  const hasPartner = partnerUserId !== ''
-
-  const [error, setError] = useState<string | null>(null)
-  const [pending, setPending] = useState(false)
-  const [splitType, setSplitType] = useState<SplitType>(hasPartner ? 'equal' : 'me_only')
+export function ExpenseForm({ members, currentUserId, categories, today, expense, onClose }: Props) {
+  const [paidBy, setPaidBy] = useState(expense?.paidBy ?? currentUserId)
+  const other = members.find((m) => m.userId !== paidBy)?.userId ?? null
+  const label = (id: string) =>
+    id === currentUserId ? 'me' : (members.find((m) => m.userId === id)?.name.split(' ')[0] ?? 'them')
+  const shareOf = (id: string) => expense?.shares[id] ?? ''
+  const [splitType, setSplitType] = useState<SplitType>(expense?.splitType ?? (members.length > 1 ? 'equal' : 'me_only'))
 
   // Receipt OCR state.
   const [ocrBusy, setOcrBusy] = useState(false)
   const [ocrNote, setOcrNote] = useState<string | null>(null)
-  const [receiptFileId, setReceiptFileId] = useState<string>('')
+  const [receiptFileId, setReceiptFileId] = useState<string>(expense?.receiptFileId ?? '')
 
   // Controlled pre-fillable fields (so OCR can populate them).
-  const [amount, setAmount] = useState('')
-  const [date, setDate] = useState(today)
-  const [category, setCategory] = useState(categories[0] ?? 'Other')
-  const [description, setDescription] = useState('')
+  const [amount, setAmount] = useState(expense ? String(expense.amount) : '')
+  const [date, setDate] = useState(expense?.date ?? today)
+  const [category, setCategory] = useState(expense?.category ?? categories[0] ?? 'Other')
+  const [description, setDescription] = useState(expense?.description ?? '')
 
   async function handleReceipt(file: File) {
     setOcrBusy(true)
     setOcrNote(null)
-    setError(null)
     try {
       // 1. Try to upload the image to Drive (subcategory Receipts). Degrade on 409.
       const uploadForm = new FormData()
@@ -109,231 +116,89 @@ export function ExpenseForm({ members, currentUserId, categories, today }: Props
     }
   }
 
-  async function handleSubmit(formData: FormData) {
-    setPending(true)
-    setError(null)
-    const result = await addExpenseAction(formData)
-    setPending(false)
-    if ('error' in result) {
-      setError(result.error)
-      return
-    }
-    // Reset the most volatile fields and refresh server data.
-    setAmount('')
-    setDescription('')
-    setReceiptFileId('')
-    setOcrNote(null)
-    router.refresh()
-  }
-
   return (
-    <form action={handleSubmit} className="space-y-4">
-      {/* Hidden fields the action needs. */}
-      <input type="hidden" name="partner_user_id" value={partnerUserId} />
+    <FormSheet
+      title={expense ? 'Edit expense' : 'Add an expense'}
+      onClose={onClose}
+      action={saveExpenseAction}
+      saved={expense ? 'Expense updated' : 'Expense added'}
+      onDelete={expense ? () => deleteExpenseAction(expense.id) : undefined}
+    >
+      <input type="hidden" name="id" value={expense?.id ?? ''} />
       <input type="hidden" name="receipt_drive_file_id" value={receiptFileId} />
 
-      {/* Receipt OCR. */}
-      <div className="space-y-2 rounded-md border border-sage-200 p-3">
-        <label htmlFor="receipt" className="block text-sm font-medium text-sage-800">
-          Snap a receipt <span className="text-sage-500">(optional)</span>
-        </label>
-        <input
-          id="receipt"
-          type="file"
-          accept="image/*"
-          capture="environment"
-          className="block w-full text-sm text-sage-700 file:mr-3 file:rounded-md file:border-0 file:bg-sage-100 file:px-3 file:py-2 file:text-sage-800"
-          disabled={pending || ocrBusy}
-          onChange={(e) => {
-            const f = e.target.files?.[0]
-            if (f) void handleReceipt(f)
-          }}
-        />
-        {ocrBusy && <p className="text-sm text-sage-600">Reading the receipt…</p>}
-        {ocrNote && typeof ocrNote === 'string' && (
-          <p className="text-sm text-sage-700">{ocrNote}</p>
-        )}
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <label htmlFor="amount" className="block text-sm font-medium text-sage-800">
-            Amount (R)
-          </label>
+      {expense ? null : (
+        <Field label="Scan a slip (optional)" hint={ocrBusy ? 'Reading the slip…' : ocrNote}>
           <input
-            id="amount"
-            name="amount"
-            type="number"
-            inputMode="decimal"
-            step="0.01"
-            min="0"
-            required
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            placeholder="e.g. 250"
-            className={inputClass}
-            disabled={pending}
+            type="file"
+            accept="image/*"
+            className="block w-full text-[14px] text-[#6B5547] file:mr-3 file:min-h-[44px] file:rounded-full file:border-0 file:bg-sage-100 file:px-4 file:font-semibold file:text-sage-800"
+            disabled={ocrBusy}
+            onChange={(e) => {
+              const f = e.target.files?.[0]
+              if (f) void handleReceipt(f)
+            }}
           />
-        </div>
-
-        <div className="space-y-2">
-          <label htmlFor="date" className="block text-sm font-medium text-sage-800">
-            Date
-          </label>
-          <input
-            id="date"
-            name="date"
-            type="date"
-            required
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            className={inputClass}
-            disabled={pending}
-          />
-        </div>
-
-        <div className="space-y-2">
-          <label htmlFor="category" className="block text-sm font-medium text-sage-800">
-            Category
-          </label>
-          <select
-            id="category"
-            name="category"
-            required
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            className={inputClass}
-            disabled={pending}
-          >
-            {categories.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="space-y-2">
-          <label htmlFor="paid_by_user_id" className="block text-sm font-medium text-sage-800">
-            Paid by
-          </label>
-          <select
-            id="paid_by_user_id"
-            name="paid_by_user_id"
-            required
-            defaultValue={currentUserId}
-            className={inputClass}
-            disabled={pending}
-          >
-            {members.map((m) => (
-              <option key={m.userId} value={m.userId}>
-                {m.userId === currentUserId ? 'You' : m.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="space-y-2">
-          <label htmlFor="split_type" className="block text-sm font-medium text-sage-800">
-            Split
-          </label>
-          <select
-            id="split_type"
-            name="split_type"
-            required
-            value={splitType}
-            onChange={(e) => setSplitType(e.target.value as SplitType)}
-            className={inputClass}
-            disabled={pending || !hasPartner}
-          >
-            {hasPartner ? (
-              <>
-                <option value="equal">Equal (50 / 50)</option>
-                <option value="me_only">Payer only</option>
-                <option value="partner_only">Other person only</option>
-                <option value="custom_amount">Custom amounts</option>
-              </>
-            ) : (
-              <option value="me_only">Just me</option>
-            )}
-          </select>
-          {!hasPartner && (
-            <p className="text-xs text-sage-600">
-              Splitting needs both of you —{' '}
-              <Link href="/settings" className="text-terracotta-600 hover:underline">
-                invite your partner
-              </Link>{' '}
-              to split expenses.
-            </p>
-          )}
-        </div>
-
-        <div className="space-y-2 sm:col-span-2">
-          <label htmlFor="description" className="block text-sm font-medium text-sage-800">
-            Description <span className="text-sage-500">(optional)</span>
-          </label>
-          <input
-            id="description"
-            name="description"
-            type="text"
-            maxLength={200}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="What was this for?"
-            className={inputClass}
-            disabled={pending}
-          />
-        </div>
-
-        {splitType === 'custom_amount' && (
-          <>
-            <div className="space-y-2">
-              <label htmlFor="custom_me" className="block text-sm font-medium text-sage-800">
-                Payer&apos;s share (R)
-              </label>
-              <input
-                id="custom_me"
-                name="custom_me"
-                type="number"
-                inputMode="decimal"
-                step="0.01"
-                min="0"
-                className={inputClass}
-                disabled={pending}
-              />
-            </div>
-            <div className="space-y-2">
-              <label htmlFor="custom_partner" className="block text-sm font-medium text-sage-800">
-                Other person&apos;s share (R)
-              </label>
-              <input
-                id="custom_partner"
-                name="custom_partner"
-                type="number"
-                inputMode="decimal"
-                step="0.01"
-                min="0"
-                className={inputClass}
-                disabled={pending}
-              />
-            </div>
-            <p className="text-xs text-sage-600 sm:col-span-2">
-              The two shares must add up to the total amount.
-            </p>
-          </>
-        )}
-      </div>
-
-      {error && (
-        <p className="text-sm text-terracotta-700" role="alert">
-          {error}
-        </p>
+        </Field>
       )}
-
-      <Button type="submit" disabled={pending} className="w-full">
-        {pending ? 'Saving…' : 'Add expense'}
-      </Button>
-    </form>
+      <Field label="How much?">
+        <MoneyInput name="amount" required value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="250" />
+      </Field>
+      <Field label="What was it?">
+        <input name="description" maxLength={200} className={inputCls} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Dinner, petrol…" />
+      </Field>
+      <Field label="Who paid?">
+        <select name="paid_by_user_id" className={inputCls} value={paidBy} onChange={(e) => setPaidBy(e.target.value)}>
+          {members.map((m) => (
+            <option key={m.userId} value={m.userId}>
+              {m.userId === currentUserId ? 'Me' : m.name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field
+        label="Who is it for?"
+        hint={
+          other ? undefined : (
+            <>
+              <Link href="/settings" className="font-semibold underline">
+                Invite your partner
+              </Link>{' '}
+              to share expenses.
+            </>
+          )
+        }
+      >
+        <select name="split_type" className={inputCls} value={splitType} onChange={(e) => setSplitType(e.target.value as SplitType)}>
+          {other ? <option value="equal">Both of us, half each</option> : null}
+          <option value="me_only">Only {label(paidBy)} (nothing to pay back)</option>
+          {other ? <option value="partner_only">Only {label(other)} (pays it all back)</option> : null}
+          {other ? <option value="custom_amount">Both of us, different amounts</option> : null}
+        </select>
+      </Field>
+      {splitType === 'custom_amount' && other ? (
+        <div className="grid grid-cols-2 gap-3">
+          <Field label={paidBy === currentUserId ? 'My part' : `${label(paidBy)}'s part`}>
+            <MoneyInput name="custom_me" required defaultValue={shareOf(paidBy)} />
+          </Field>
+          <Field label={other === currentUserId ? 'My part' : `${label(other)}'s part`}>
+            <MoneyInput name="custom_partner" required defaultValue={shareOf(other)} />
+          </Field>
+        </div>
+      ) : null}
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Category">
+          <select name="category" className={inputCls} value={category} onChange={(e) => setCategory(e.target.value)}>
+            {categories.map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Date">
+          <input name="date" type="date" required className={inputCls} value={date} onChange={(e) => setDate(e.target.value)} />
+        </Field>
+      </div>
+    </FormSheet>
   )
 }
 

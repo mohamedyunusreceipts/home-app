@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { adminClient } from '@/lib/notifications/notify'
 
 /**
  * POST /api/push/subscribe
@@ -49,11 +50,20 @@ export async function POST(request: NextRequest) {
     )
   }
 
-  // Upsert by endpoint (unique). On conflict, refresh the keys + owner.
-  const { error } = await supabase
+  // Upsert by endpoint (unique). Uses the service role because the row may still
+  // belong to whoever signed in on this device before, which RLS would block;
+  // the owner always comes from the session.
+  const { error } = await adminClient()
     .from('push_subscriptions')
     .upsert(
-      { user_id: user.id, endpoint, p256dh, auth },
+      {
+        user_id: user.id,
+        endpoint,
+        p256dh,
+        auth,
+        device_label: deviceLabel(request.headers.get('user-agent') ?? ''),
+        updated_at: new Date().toISOString(),
+      },
       { onConflict: 'endpoint' },
     )
 
@@ -62,4 +72,14 @@ export async function POST(request: NextRequest) {
   }
 
   return NextResponse.json({ ok: true }, { status: 201 })
+}
+
+/** "Android phone", "iPhone", "Windows computer" — enough to recognise a device. */
+function deviceLabel(ua: string): string {
+  if (/iPhone/i.test(ua)) return 'iPhone'
+  if (/iPad/i.test(ua)) return 'iPad'
+  if (/Android/i.test(ua)) return /Mobile/i.test(ua) ? 'Android phone' : 'Android tablet'
+  if (/Windows/i.test(ua)) return 'Windows computer'
+  if (/Mac OS X/i.test(ua)) return 'Mac'
+  return 'Other device'
 }

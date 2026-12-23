@@ -38,7 +38,7 @@ export default async function HifzPage() {
   return (
     <main className="min-h-screen px-[22px] pt-2 pb-[120px]">
       <div className="mx-auto max-w-2xl">
-        <ScreenHeader title="Ḥifẓ" />
+        <ScreenHeader title="Ḥifẓ" backHref="/quran" backLabel="Back to Qur’an" />
         <HifzClient initial={initial} surahs={SURAH_META} />
       </div>
     </main>

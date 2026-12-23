@@ -74,8 +74,17 @@ describe('nextTripCountdown (§9.5)', () => {
   })
 
   it('is independent of the time-of-day component of now', () => {
-    const late = new Date('2026-06-26T23:59:59.000Z')
+    const late = new Date('2026-06-26T23:59:59.000+02:00')
     const result = nextTripCountdown([trip({ name: 'X', startDate: '2026-06-28' })], late)
     expect(result!.days).toBe(2)
+  })
+
+  it('uses the South African date just after midnight, when UTC is still on yesterday', () => {
+    const justAfterMidnight = new Date('2026-06-27T00:30:00.000+02:00')
+    const result = nextTripCountdown(
+      [trip({ name: 'X', startDate: '2026-06-28' })],
+      justAfterMidnight,
+    )
+    expect(result!.days).toBe(1)
   })
 })

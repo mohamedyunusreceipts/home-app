@@ -1,4 +1,5 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ScreenHeader } from '@/components/shell/screen-header'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
 import { WardrobeTabs } from '@/components/wardrobe/tabs'
@@ -23,10 +24,12 @@ export default async function PreferencesPage() {
   }))
 
   return (
-    <main className="min-h-screen p-8 pb-28">
+    <main className="min-h-screen px-[22px] pt-2 pb-[120px]">
       <div className="mx-auto max-w-2xl space-y-6">
-        <h1 className="font-serif text-3xl text-terracotta-700">Sizes &amp; preferences</h1>
-        <WardrobeTabs active="/wardrobe/preferences" />
+        <div>
+          <ScreenHeader title="Sizes &amp; preferences" backHref="/wardrobe" backLabel="Back to Wardrobe" />
+          <WardrobeTabs active="/wardrobe/preferences" />
+        </div>
 
         <Card>
           <CardHeader>
@@ -36,9 +39,8 @@ export default async function PreferencesPage() {
           </CardHeader>
           <CardContent>
             <p className="mb-4 text-sm text-sage-600">
-              These are private to you and also appear in the Vault&rsquo;s
-              &ldquo;Sizes &amp; preferences&rdquo; tab. Use any keys you like —
-              clothing sizes, ring size, watch band, and so on.
+              Only you can see these. Add anything worth remembering — clothing
+              sizes, ring size, watch band, and so on.
             </p>
             <PreferencesForm initialSizes={initialSizes} initialNotes={prefs?.style_notes_md ?? ''} />
           </CardContent>

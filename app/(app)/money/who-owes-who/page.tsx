@@ -1,5 +1,6 @@
-import Link from 'next/link'
-import { Button } from '@/components/ui/button'
+import { ScreenHeader } from '@/components/shell/screen-header'
+import { Page } from '@/components/money/blocks'
+import { todayKey } from '@/lib/today'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
 import { StatCard } from '@/components/money/stat-card'
@@ -13,16 +14,6 @@ import type {
   SettlementPlanRow,
 } from '@/components/money/map'
 import { SettleUp } from './settle-up'
-
-/** Today as YYYY-MM-DD in the app timezone (Africa/Johannesburg). */
-function todayKey(): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Africa/Johannesburg',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date())
-}
 
 export default async function WhoOwesWhoPage() {
   const { user, householdId } = await requireHousehold()
@@ -95,19 +86,13 @@ export default async function WhoOwesWhoPage() {
   const today = todayKey()
 
   return (
-    <main className="min-h-screen p-8 pb-[120px]">
-      <div className="mx-auto max-w-2xl space-y-6">
-        <header className="flex items-center justify-between">
-          <h1 className="font-serif text-3xl text-terracotta-700">Who owes who</h1>
-          <Link href="/money">
-            <Button variant="outline">Back</Button>
-          </Link>
-        </header>
-
+    <Page>
+      <ScreenHeader title="Who owes who" backHref="/money" backLabel="Back to Money" />
+      <div className="space-y-4">
         <StatCard
           label={headline}
           value={square ? '—' : formatZar(balance.outstanding)}
-          hint="Net of every split expense minus repayments already logged."
+          hint="From your once-off shared expenses, less what's been paid back. Monthly household costs are settled separately."
           emphasis
         />
 
@@ -123,6 +108,6 @@ export default async function WhoOwesWhoPage() {
           today={today}
         />
       </div>
-    </main>
+    </Page>
   )
 }

@@ -49,6 +49,14 @@ export function distanceToKaabaKm(lat: number, lng: number): number {
   return EARTH_RADIUS_KM * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
 }
 
+/**
+ * Turn a phone's compass reading (relative to magnetic north) into a true
+ * heading, using the local declination (east positive).
+ */
+export function trueHeading(magnetic: number, declination: number): number {
+  return normalizeDeg(magnetic + declination)
+}
+
 const COMPASS_16 = [
   'N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE',
   'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW',

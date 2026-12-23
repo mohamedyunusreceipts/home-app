@@ -2,6 +2,7 @@ import { ScreenHeader } from '@/components/shell/screen-header'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
 import { DEFAULT_LOCATION } from '@/lib/salaah/compute'
+import { magneticDeclination } from './actions'
 import { QiblaClient, type QiblaLocation } from './qibla-client'
 
 interface LocationRow {
@@ -38,8 +39,11 @@ export default async function QiblaPage() {
   return (
     <main className="min-h-screen px-[22px] pt-2 pb-[120px]">
       <div className="mx-auto max-w-2xl">
-        <ScreenHeader title="Qibla" />
-        <QiblaClient initial={initial} />
+        <ScreenHeader title="Qibla" backHref="/salaah" backLabel="Back to Salaah" />
+        <QiblaClient
+          initial={initial}
+          initialDeclination={await magneticDeclination(initial.latitude, initial.longitude)}
+        />
       </div>
     </main>
   )

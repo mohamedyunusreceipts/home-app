@@ -6,6 +6,9 @@
 // the page (server component) does the Supabase reads and assembles the feed,
 // and the client timeline renders + makes the actionable items interactive.
 
+import type { RecurringTable } from '@/components/home/map'
+import { nextDueDate } from '@/components/home/next-due'
+
 /** Which module a feed item belongs to — drives the uppercase tag + dot colour. */
 export type FeedModule = 'food' | 'money' | 'calendar' | 'chore'
 
@@ -36,9 +39,13 @@ type FeedItemBase = {
 /** A non-interactive entry (meal, calendar event). */
 export type StaticFeedItem = FeedItemBase & { kind: 'static' }
 
-/** An actionable bill/subscription due today/overdue — "Pay now". */
+/** An actionable bill/subscription due today/overdue — "Mark paid". */
 export type BillFeedItem = FeedItemBase & {
   kind: 'bill'
+  /** Database id (`id` is prefixed, for React only). */
+  rowId: string
+  /** Due date shown, YYYY-MM-DD. */
+  due: string
   /** 'bill' | 'subscription' — selects the table the action updates. */
   billKind: 'bill' | 'subscription'
   /** Formatted amount, e.g. "R890". */
@@ -47,12 +54,34 @@ export type BillFeedItem = FeedItemBase & {
   dueLabel: string
 }
 
-/** An actionable chore due today/overdue — checkbox tick-off. */
+/** A chore, cleaning task or maintenance reminder due today/overdue — checkbox. */
 export type ChoreFeedItem = FeedItemBase & {
   kind: 'chore'
+  /** Database id (`id` is prefixed, for React only). */
+  rowId: string
+  /** Table the tick-off updates. */
+  table: RecurringTable
+  /** Due date shown, YYYY-MM-DD. */
+  due: string
 }
 
 export type FeedItem = StaticFeedItem | BillFeedItem | ChoreFeedItem
+
+/**
+ * Whether an auto-pay bill goes off today. Nobody marks these paid, so the stored
+ * due date can be an old one; roll it forward by the repeat rule.
+ */
+export function autoPaysToday(
+  bill: { next_due: string | null; recurrence_rrule: string | null },
+  today: string,
+): boolean {
+  if (!bill.next_due || bill.next_due > today) return false
+  if (bill.next_due === today) return true
+  const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000)
+    .toISOString()
+    .slice(0, 10)
+  return nextDueDate(bill.recurrence_rrule, bill.next_due, yesterday) === today
+}
 
 /** Slot → rough time of day (README §1). */
 export const SLOT_MINUTES: Record<'breakfast' | 'lunch' | 'dinner', number> = {

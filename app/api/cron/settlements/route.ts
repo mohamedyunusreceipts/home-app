@@ -1,9 +1,6 @@
 import { type NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
-import { env } from '@/lib/env'
-import { sendPushToUser } from '@/lib/notifications/push'
-import { createNotification } from '@/lib/notifications'
-import { nextOccurrence } from '@/lib/rrule'
+import { adminClient, notifyUser } from '@/lib/notifications/notify'
+import { isDaytime } from '@/lib/reminders'
 import { computeOutstanding, type SettlementRow } from '@/components/money/settlement'
 import { resolveMembers, displayName } from '@/components/money/members'
 import { formatZar } from '@/components/money/format'
@@ -47,6 +44,22 @@ function todayKey(date: Date): string {
 }
 
 /** Current outstanding for a household, folding settlements into the split debt. */
+/** Next planned date after `today`, stepping weekly or monthly from the last one. */
+function nextPlanDate(rrule: string, from: string, today: string): string {
+  const [y, m, d] = from.split('-').map(Number) as [number, number, number]
+  for (let i = 1; i < 600; i++) {
+    let next: Date
+    if (/FREQ=WEEKLY/.test(rrule)) next = new Date(Date.UTC(y, m - 1, d + 7 * i))
+    else {
+      const lastDay = new Date(Date.UTC(y, m + i, 0)).getUTCDate()
+      next = new Date(Date.UTC(y, m - 1 + i, Math.min(d, lastDay)))
+    }
+    const key = next.toISOString().slice(0, 10)
+    if (key > today) return key
+  }
+  return from
+}
+
 async function outstandingFor(supabase: SupabaseClient, householdId: string) {
   const [{ data: expenseRows }, { data: splitRows }, { data: settlementRows }, members] =
     await Promise.all([
@@ -98,11 +111,10 @@ async function handle(request: NextRequest): Promise<Response> {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  const supabase = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  })
-
   const now = new Date()
+  // Due dates start at midnight; nobody wants the reminder then.
+  if (!isDaytime(now, 8)) return NextResponse.json({ checked: 0, sent: 0, waiting: true })
+  const supabase = adminClient()
   const today = todayKey(now)
 
   // Due, un-reminded-today, active plans.
@@ -144,24 +156,19 @@ async function handle(request: NextRequest): Promise<Response> {
       const partnerName = displayName(plan.to_user_id, members)
       const body = `Reminder: ${formatZar(plan.installment_amount)} repayment to ${partnerName} is due.`
 
-      await sendPushToUser(supabase, plan.from_user_id, {
+      await notifyUser(supabase, {
+        householdId: plan.household_id,
+        userId: plan.from_user_id,
+        topic: 'money',
         title: 'Repayment due',
         body,
         link: '/money/who-owes-who',
         tag: `settlement-plan-${plan.id}-${today}`,
       })
-      await createNotification(supabase, {
-        householdId: plan.household_id,
-        userId: plan.from_user_id,
-        kind: 'settlement',
-        title: 'Repayment due',
-        body,
-        link: '/money/who-owes-who',
-      })
 
       // Advance next_due past today via the plan's RRULE, and stamp the reminder.
-      const next = nextOccurrence(plan.recurrence_rrule, now)
-      const nextDue = next ? todayKey(next) : plan.next_due
+      // Step from the planned date, not from today, so "the 1st" stays the 1st.
+      const nextDue = nextPlanDate(plan.recurrence_rrule, plan.next_due, today)
       await supabase
         .from('settlement_plans')
         .update({

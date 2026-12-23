@@ -1,9 +1,11 @@
 'use client'
 
 import { useState, useTransition } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useShell } from '@/components/shell/shell-context'
-import { completeChoreAction } from '@/app/(app)/home/actions'
+import { completeRecurringAction } from '@/app/(app)/home/actions'
+import type { RecurringTable } from '@/components/home/map'
 
 /** A member avatar's colour role. */
 export type ChoreRole = 'owner' | 'partner'
@@ -11,6 +13,9 @@ export type ChoreRole = 'owner' | 'partner'
 /** One chore due today, with the (optional) assignee's avatar. */
 export type ChoreToday = {
   id: string
+  table: RecurringTable
+  /** Due date shown, YYYY-MM-DD. */
+  due: string | null
   name: string
   /** Assignee initial, e.g. "S" — null when unassigned. */
   initial: string | null
@@ -104,22 +109,26 @@ export function ChoresToday({
   const router = useRouter()
   const [, startTransition] = useTransition()
 
-  // Optimistic completion state, keyed by chore id.
+  // Optimistic completion state, keyed by chore and due date (the same chore
+  // comes back unticked when it is next due).
   const [checked, setChecked] = useState<Record<string, boolean>>({})
 
-  const completedCount = Object.values(checked).filter(Boolean).length
-  const left = Math.max(0, chores.length - completedCount)
+  const keyOf = (chore: ChoreToday) => `${chore.id}:${chore.due}`
+  const left = chores.filter((c) => !checked[keyOf(c)]).length
 
   function toggle(chore: ChoreToday) {
-    if (checked[chore.id]) return
+    const key = keyOf(chore)
+    if (checked[key]) return
     // Optimistic check + toast, then persist via the shared chore action.
-    setChecked((prev) => ({ ...prev, [chore.id]: true }))
+    setChecked((prev) => ({ ...prev, [key]: true }))
     showToast(`${chore.name} — done`)
     startTransition(async () => {
-      const result = await completeChoreAction(chore.id)
+      const result = await completeRecurringAction(chore.table, chore.id, chore.due).catch(
+        () => ({ error: 'That didn’t save. Check your connection.' }),
+      )
       if ('error' in result) {
         // Roll back on failure.
-        setChecked((prev) => ({ ...prev, [chore.id]: false }))
+        setChecked((prev) => ({ ...prev, [key]: false }))
         showToast(result.error)
         return
       }
@@ -161,7 +170,7 @@ export function ChoresToday({
         ) : (
           <ul className="mt-3 space-y-3">
             {chores.map((chore) => {
-              const isChecked = Boolean(checked[chore.id])
+              const isChecked = Boolean(checked[keyOf(chore)])
               return (
                 <li key={chore.id}>
                   <button
@@ -178,7 +187,7 @@ export function ChoresToday({
                   >
                     <Checkbox checked={isChecked} />
                     <span
-                      className="min-w-0 flex-1 truncate"
+                      className="min-w-0 flex-1 break-words"
                       style={{
                         fontWeight: 600,
                         fontSize: 14,
@@ -197,13 +206,20 @@ export function ChoresToday({
             })}
           </ul>
         )}
+        <Link
+          href="/home/chores"
+          className="mt-1 inline-flex min-h-[44px] items-center text-sm font-semibold text-terracotta-600"
+        >
+          Add or edit chores
+        </Link>
       </section>
 
       {/* UPKEEP ─────────────────────────────────────────────────────────── */}
       {upkeep && (
         <section>
           <SectionLabel>Upkeep</SectionLabel>
-          <div
+          <Link
+            href="/home/maintenance"
             className="mt-3 flex items-center gap-3"
             style={{
               background: '#FFFDF9',
@@ -238,7 +254,7 @@ export function ChoresToday({
                 {upkeep.dueLabel}
               </div>
             </div>
-          </div>
+          </Link>
         </section>
       )}
     </div>

@@ -1,4 +1,6 @@
+import Link from 'next/link'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ScreenHeader } from '@/components/shell/screen-header'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
 import { FoodTabs } from '@/components/food/tabs'
@@ -33,11 +35,9 @@ export default async function RecipesPage() {
   const pantryNames = (pantry ?? []).map((p) => p.name)
 
   return (
-    <main className="min-h-screen p-8">
-      <div className="mx-auto max-w-3xl space-y-6">
-        <header className="space-y-1">
-          <h1 className="font-serif text-3xl text-terracotta-700">Recipes</h1>
-        </header>
+    <main className="min-h-screen px-4 pt-2 pb-[120px]">
+      <div className="mx-auto max-w-3xl space-y-5">
+        <ScreenHeader title="Recipes" backHref="/food" backLabel="Back to Food" />
 
         <FoodTabs active="/food/recipes" />
 
@@ -64,20 +64,22 @@ export default async function RecipesPage() {
             ) : (
               <ul className="divide-y divide-sage-100">
                 {(recipes ?? []).map((r) => (
-                  <li key={r.id} className="py-3">
-                    <p className="font-medium text-sage-900">{r.name}</p>
-                    <p className="text-sm text-sage-600">
-                      {[
-                        r.servings ? `${r.servings} servings` : null,
-                        r.prep_min != null ? `${r.prep_min} min prep` : null,
-                        r.cook_min != null ? `${r.cook_min} min cook` : null,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </p>
-                    {r.tags.length > 0 && (
-                      <p className="mt-1 text-xs text-sage-500">{r.tags.join(', ')}</p>
-                    )}
+                  <li key={r.id}>
+                    <Link href={`/food/recipes/${r.id}`} className="block min-h-[48px] py-3">
+                      <p className="font-medium text-terracotta-700">{r.name}</p>
+                      <p className="text-sm text-sage-600">
+                        {[
+                          r.servings ? `${r.servings} servings` : null,
+                          r.prep_min != null ? `${r.prep_min} min prep` : null,
+                          r.cook_min != null ? `${r.cook_min} min cook` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                      {r.tags.length > 0 && (
+                        <p className="mt-1 text-xs text-sage-500">{r.tags.join(', ')}</p>
+                      )}
+                    </Link>
                   </li>
                 ))}
               </ul>

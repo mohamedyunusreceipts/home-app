@@ -1,7 +1,8 @@
-import Link from 'next/link'
 import { Card, CardContent } from '@/components/ui/card'
+import { ScreenHeader } from '@/components/shell/screen-header'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
+import { FoodTabs } from '@/components/food/tabs'
 import { CatalogueSection, type CatalogueItem } from './catalogue-client'
 
 type CatalogueRow = { id: string; kind: 'food' | 'dessert'; name: string }
@@ -25,16 +26,12 @@ export default async function CataloguePage() {
   }
 
   return (
-    <main className="min-h-screen p-8">
-      <div className="mx-auto max-w-4xl space-y-6">
-        <header className="space-y-1">
-          <h1 className="font-serif text-3xl text-terracotta-700">Meals &amp; desserts catalogue</h1>
-          <p className="text-sage-600">The dishes and treats you love — add what you like, remove what you don&apos;t.</p>
-        </header>
+    <main className="min-h-screen px-4 pt-2 pb-[120px]">
+      <div className="mx-auto max-w-4xl space-y-5">
+        <ScreenHeader title="Catalogue" backHref="/food" backLabel="Back to Food" />
+        <p className="-mt-3 text-sage-600">The dishes and treats you love. They show up as suggestions when you type the menu.</p>
 
-        <Link href="/food" className="inline-block text-sm text-sage-600 hover:text-terracotta-600">
-          &larr; Back to Food
-        </Link>
+        <FoodTabs active="/food/catalogue" />
 
         <Card>
           <CardContent className="grid gap-8 py-6 md:grid-cols-2">

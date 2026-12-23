@@ -3,12 +3,11 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
+import { inputCls } from '@/components/money/ui'
+import { ConfirmButton } from '@/components/home/action-sheets'
 import { formatDate, expiryLabel, daysUntil } from '@/components/food/format'
 import type { LeftoverRow, RecipeRow } from '@/components/food/types'
 import { addLeftoverAction, removeLeftoverAction } from './actions'
-
-const inputClass =
-  'w-full rounded-md border border-sage-300 bg-cream-50 px-3 py-2 text-sage-900 placeholder:text-sage-400 focus:border-terracotta-400 focus:outline-none focus:ring-2 focus:ring-terracotta-200 disabled:opacity-50'
 
 export function LeftoversList({
   items,
@@ -21,20 +20,18 @@ export function LeftoversList({
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  async function add(formData: FormData) {
+  async function add(form: HTMLFormElement) {
     setPending(true)
     setError(null)
-    const result = await addLeftoverAction(formData)
+    const result = await addLeftoverAction(new FormData(form)).catch(() => ({
+      error: 'That didn’t save. Check your connection.',
+    }))
     setPending(false)
     if ('error' in result) {
       setError(result.error)
       return
     }
-    router.refresh()
-  }
-
-  async function remove(id: string) {
-    await removeLeftoverAction(id)
+    form.reset()
     router.refresh()
   }
 
@@ -48,27 +45,39 @@ export function LeftoversList({
             const days = daysUntil(item.consume_by)
             const soon = Number.isFinite(days) && days <= 2
             return (
-              <li key={item.id} className="flex items-center gap-3 py-2">
-                <span className="flex-1 text-sage-900">{item.name}</span>
+              <li key={item.id} className="flex min-h-[48px] items-center gap-2">
+                <span className="min-w-0 flex-1 text-base break-words text-sage-900">{item.name}</span>
                 <span
                   className={soon ? 'text-xs font-medium text-terracotta-700' : 'text-xs text-sage-500'}
                   title={formatDate(item.consume_by)}
                 >
                   {expiryLabel(item.consume_by)}
                 </span>
-                <Button type="button" variant="ghost" size="xs" onClick={() => remove(item.id)}>
-                  Done
-                </Button>
+                <ConfirmButton
+                  label="Finished"
+                  ariaLabel={`${item.name} is finished`}
+                  action={() => removeLeftoverAction(item.id)}
+                  done={`${item.name} cleared`}
+                />
               </li>
             )
           })}
         </ul>
       )}
 
-      <form action={add} className="grid gap-2 pt-2 sm:grid-cols-[1fr_150px_1fr_auto]">
-        <input type="text" name="name" required placeholder="Leftover" className={inputClass} disabled={pending} />
-        <input type="date" name="consume_by" required aria-label="Consume by" className={inputClass} disabled={pending} />
-        <select name="from_recipe_id" aria-label="From recipe" className={inputClass} disabled={pending} defaultValue="">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          add(e.currentTarget)
+        }}
+        className="grid gap-2 pt-2"
+      >
+        <input type="text" name="name" required placeholder="Leftover" className={inputCls} disabled={pending} />
+        <label className="flex items-center gap-2 text-sm text-[#8a7163]">
+          <span className="shrink-0">Eat by</span>
+          <input type="date" name="consume_by" required className={inputCls} disabled={pending} />
+        </label>
+        <select name="from_recipe_id" aria-label="From recipe" className={inputCls} disabled={pending} defaultValue="">
           <option value="">— from recipe (optional) —</option>
           {recipes.map((r) => (
             <option key={r.id} value={r.id}>
@@ -76,7 +85,7 @@ export function LeftoversList({
             </option>
           ))}
         </select>
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending} className="h-11">
           Add
         </Button>
       </form>

@@ -2,6 +2,8 @@
 // within this workstream's scope (no cross-module imports, no shared lib edits).
 // Mirrors the date-formatter pattern established in components/mortgage/format.ts.
 
+import { todayKey } from '@/lib/today'
+
 const dateFormatter = new Intl.DateTimeFormat('en-ZA', {
   day: '2-digit',
   month: 'short',
@@ -61,12 +63,9 @@ export function formatQty(
 
 /** Days from today (ZA midnight) until `iso`; negative = already past. */
 export function daysUntil(iso: string, today = new Date()): number {
-  const target = new Date(iso)
-  if (Number.isNaN(target.getTime())) return Number.POSITIVE_INFINITY
-  const msPerDay = 24 * 60 * 60 * 1000
-  const t0 = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())
-  const t1 = Date.UTC(target.getFullYear(), target.getMonth(), target.getDate())
-  return Math.round((t1 - t0) / msPerDay)
+  const target = Date.parse(`${iso.slice(0, 10)}T00:00:00Z`)
+  if (Number.isNaN(target)) return Number.POSITIVE_INFINITY
+  return Math.round((target - Date.parse(`${todayKey(today)}T00:00:00Z`)) / 86_400_000)
 }
 
 /** A short "expiring soon" phrase for a consume-by / expiry date. */

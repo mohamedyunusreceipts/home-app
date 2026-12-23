@@ -2,30 +2,30 @@ import Link from 'next/link'
 
 /** The Food module's tabs (spec §9.2). */
 export const FOOD_TABS: ReadonlyArray<{ href: string; label: string }> = [
-  { href: '/food', label: 'Meal plan' },
+  { href: '/food', label: 'Menu & list' },
   { href: '/food/recipes', label: 'Recipes' },
-  { href: '/food/grocery', label: 'Grocery list' },
+  { href: '/food/catalogue', label: 'Catalogue' },
   { href: '/food/pantry', label: 'Pantry' },
-  { href: '/food/budget', label: 'Budget meals' },
   { href: '/food/leftovers', label: 'Leftovers' },
+  { href: '/food/budget', label: 'Budget meals' },
 ]
 
-/** Horizontal tab strip; the active tab is passed in by each page. */
+/** Tab strip; each page passes its own href, and `/food` leaves itself out. */
 export function FoodTabs({ active }: { active: string }) {
   return (
     <nav className="flex flex-wrap gap-2" aria-label="Food sections">
-      {FOOD_TABS.map((tab) => {
+      {FOOD_TABS.filter((tab) => active !== '/food' || tab.href !== '/food').map((tab) => {
         const isActive = tab.href === active
         return (
           <Link
             key={tab.href}
             href={tab.href}
             aria-current={isActive ? 'page' : undefined}
-            className={
+            className={`inline-flex min-h-[44px] items-center rounded-lg px-3 text-sm font-medium ${
               isActive
-                ? 'rounded-lg bg-terracotta-400 px-3 py-1.5 text-sm font-medium text-cream-50'
-                : 'rounded-lg border border-sage-300 px-3 py-1.5 text-sm font-medium text-sage-800 hover:bg-sage-50'
-            }
+                ? 'bg-terracotta-400 text-cream-50'
+                : 'border border-sage-300 text-sage-800 hover:bg-sage-50'
+            }`}
           >
             {tab.label}
           </Link>

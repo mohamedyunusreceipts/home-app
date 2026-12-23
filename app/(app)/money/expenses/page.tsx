@@ -1,26 +1,17 @@
-import Link from 'next/link'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
+import { ScreenHeader } from '@/components/shell/screen-header'
+import { Page } from '@/components/money/blocks'
+import { categoryOptions } from '@/components/money/categories'
+import type { ExpenseRow } from '@/components/money/map'
+import { resolveMembers } from '@/components/money/members'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
-import { ExpenseForm } from './expense-form'
-import { resolveMembers, displayName } from '@/components/money/members'
-import { categoryOptions } from '@/components/money/categories'
-import { formatZar, formatDate } from '@/components/money/format'
-import type { ExpenseRow } from '@/components/money/map'
+import { todayKey } from '@/lib/today'
+import { ExpensesClient } from './expenses-client'
 
-const SPLIT_LABEL: Record<string, string> = {
-  equal: 'Equal',
-  me_only: 'Payer only',
-  partner_only: 'Other only',
-  custom_amount: 'Custom',
-}
-
-export default async function ExpensesPage() {
+export default async function ExpensesPage({ searchParams }: { searchParams: Promise<{ new?: string }> }) {
   const { user, householdId } = await requireHousehold()
   const supabase = await createClient()
-
-  const [{ data: expenseRows }, members] = await Promise.all([
+  const [expenses, splits, members] = await Promise.all([
     supabase
       .from('expenses')
       .select('id, household_id, date, amount, category, paid_by_user_id, split_type, description, receipt_drive_file_id, created_at')
@@ -29,87 +20,38 @@ export default async function ExpensesPage() {
       .order('date', { ascending: false })
       .order('created_at', { ascending: false })
       .returns<ExpenseRow[]>(),
+    supabase.from('expense_splits').select('expense_id, user_id, share_amount').eq('household_id', householdId),
     resolveMembers(supabase, householdId),
   ])
+  if (expenses.error || splits.error) throw new Error((expenses.error ?? splits.error)!.message)
 
-  const expenses = expenseRows ?? []
-  const existingCategories = expenses.map((e) => e.category)
-  const categories = categoryOptions(existingCategories)
-
-  // Today's date (YYYY-MM-DD) in the app timezone for the form default.
-  const today = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Africa/Johannesburg',
-  }).format(new Date())
+  const shares = new Map<string, Record<string, number>>()
+  for (const s of splits.data ?? []) {
+    shares.set(s.expense_id, { ...shares.get(s.expense_id), [s.user_id]: Number(s.share_amount) })
+  }
+  const items = (expenses.data ?? []).map((e) => ({
+    id: e.id,
+    date: e.date,
+    amount: Number(e.amount),
+    category: e.category,
+    paidBy: e.paid_by_user_id,
+    splitType: e.split_type,
+    description: e.description,
+    receiptFileId: e.receipt_drive_file_id,
+    shares: shares.get(e.id) ?? {},
+  }))
 
   return (
-    <main className="min-h-screen p-8 pb-[120px]">
-      <div className="mx-auto max-w-3xl space-y-6">
-        <header className="flex items-center justify-between">
-          <h1 className="font-serif text-3xl text-terracotta-700">Split expenses</h1>
-          <Link href="/money">
-            <Button variant="outline">Back</Button>
-          </Link>
-        </header>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="font-serif text-terracotta-700">Add an expense</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ExpenseForm
-              members={members}
-              currentUserId={user.id}
-              categories={categories}
-              today={today}
-            />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="font-serif text-terracotta-700">Recent expenses</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {expenses.length === 0 ? (
-              <p className="text-sage-600">
-                No expenses yet. Add your first one above — snap a receipt to fill it in for you.
-              </p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-sage-200 text-sage-600">
-                      <th className="py-2 pr-4 font-medium">Date</th>
-                      <th className="py-2 pr-4 font-medium">Description</th>
-                      <th className="py-2 pr-4 font-medium">Category</th>
-                      <th className="py-2 pr-4 font-medium">Paid by</th>
-                      <th className="py-2 pr-4 font-medium">Split</th>
-                      <th className="py-2 pr-4 font-medium">Amount</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {expenses.map((e) => (
-                      <tr
-                        key={e.id}
-                        className="border-b border-sage-100 text-sage-800 last:border-0"
-                      >
-                        <td className="py-2 pr-4">{formatDate(e.date)}</td>
-                        <td className="py-2 pr-4">{e.description || '—'}</td>
-                        <td className="py-2 pr-4">{e.category}</td>
-                        <td className="py-2 pr-4">
-                          {displayName(e.paid_by_user_id, members, user.id)}
-                        </td>
-                        <td className="py-2 pr-4">{SPLIT_LABEL[e.split_type] ?? e.split_type}</td>
-                        <td className="py-2 pr-4">{formatZar(e.amount)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-    </main>
+    <Page>
+      <ScreenHeader title="Shared expenses" backHref="/money" backLabel="Back to Money" />
+      <ExpensesClient
+        items={items}
+        members={members}
+        currentUserId={user.id}
+        categories={categoryOptions(items.map((e) => e.category))}
+        today={todayKey()}
+        startOpen={(await searchParams).new === '1'}
+      />
+    </Page>
   )
 }

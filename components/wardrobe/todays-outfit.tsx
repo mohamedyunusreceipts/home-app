@@ -2,10 +2,11 @@
 
 import { useMemo, useState } from 'react'
 import { useShell } from '@/components/shell/shell-context'
+import { ItemPhoto } from './item-photo'
 import { generateOutfit, type GenItem } from './outfit-gen'
 
-/** A generator item plus the human label shown under its placeholder. */
-export type OutfitDisplayItem = GenItem & { label: string }
+/** A generator item plus its photo and the human label shown under it. */
+export type OutfitDisplayItem = GenItem & { label: string; photoDriveFileId: string | null }
 
 /**
  * "Today's outfit" card (Focus Timeline redesign, README §7).
@@ -15,7 +16,7 @@ export type OutfitDisplayItem = GenItem & { label: string }
  * forbids it), so each tap walks deterministically to the next outfit. On every
  * shuffle it emits the shell toast "New outfit shuffled" via useShell().
  *
- * Up to three chosen garments are shown as 74px placeholders with labels. If the
+ * Up to three chosen garments are shown as 74px photos with labels. If the
  * wardrobe is too sparse to dress an outfit, a gentle hint is shown instead.
  */
 export function TodaysOutfit({ items }: { items: OutfitDisplayItem[] }) {
@@ -24,8 +25,8 @@ export function TodaysOutfit({ items }: { items: OutfitDisplayItem[] }) {
 
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items])
 
-  // First three slots of the everyday outfit (top / bottom / shoes lead the
-  // generator's default required order), resolved to display items.
+  // First three slots of the everyday outfit (top + bottom or a dress, then
+  // shoes, lead the generator's default order), resolved to display items.
   const garments = useMemo(() => {
     const outfit = generateOutfit(items, {}, { seed })
     return outfit.itemIds
@@ -96,6 +97,7 @@ export function TodaysOutfit({ items }: { items: OutfitDisplayItem[] }) {
             <div key={g.id} className="text-center">
               <div
                 aria-hidden="true"
+                className="relative overflow-hidden"
                 style={{
                   height: 74,
                   borderRadius: 12,
@@ -104,7 +106,9 @@ export function TodaysOutfit({ items }: { items: OutfitDisplayItem[] }) {
                   backgroundImage:
                     'repeating-linear-gradient(45deg, transparent, transparent 7px, rgba(216,149,119,0.18) 7px, rgba(216,149,119,0.18) 14px)',
                 }}
-              />
+              >
+                <ItemPhoto driveFileId={g.photoDriveFileId} />
+              </div>
               <p
                 className="mt-1.5 truncate"
                 style={{ fontSize: 12, fontWeight: 500, color: '#793F2D' }}

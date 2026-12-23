@@ -72,3 +72,18 @@ export function budgetProgress(
 export function anyBudgetWarning(rows: readonly BudgetProgress[]): boolean {
   return rows.some((r) => r.warning)
 }
+
+/**
+ * The limits in force now. A limit stays until it is changed, so each category
+ * uses its most recent row; a limit of 0 switches it off.
+ */
+export function effectiveBudgets(
+  rows: readonly { month: string; category: string; limit_amount: number }[],
+): BudgetLimit[] {
+  const latest = new Map<string, { month: string; limitAmount: number }>()
+  for (const r of rows) {
+    const seen = latest.get(r.category)
+    if (!seen || r.month > seen.month) latest.set(r.category, { month: r.month, limitAmount: Number(r.limit_amount) })
+  }
+  return [...latest].filter(([, v]) => v.limitAmount > 0).map(([category, v]) => ({ category, limitAmount: v.limitAmount }))
+}

@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useShell } from '@/components/shell/shell-context'
 import { PushToggle } from '@/components/shell/push-toggle'
@@ -67,7 +67,7 @@ function formatCountdown(ms: number): string {
 
 export function SalaahClient({ initial }: { initial: SalaahSettings }) {
   const { showToast } = useShell()
-  const [pending, startTransition] = useTransition()
+  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'failed'>('saved')
 
   const [lat, setLat] = useState(initial.latitude)
   const [lng, setLng] = useState(initial.longitude)
@@ -165,25 +165,36 @@ export function SalaahClient({ initial }: { initial: SalaahSettings }) {
     setPrayers((prev) => ({ ...prev, [key]: !prev[key] }))
   }
 
-  function handleSave() {
-    startTransition(async () => {
-      const result = await saveSalaahSettings({
-        latitude: lat,
-        longitude: lng,
-        locationName,
-        timezone,
-        method,
-        madhab,
-        pushEnabled,
-        prayers,
-      })
+  // Every change saves itself shortly after it's made.
+  const settings: SalaahSettings = {
+    latitude: lat,
+    longitude: lng,
+    locationName,
+    timezone,
+    method,
+    madhab,
+    pushEnabled,
+    prayers,
+  }
+  const snapshot = JSON.stringify(settings)
+  const savedRef = useRef(snapshot)
+  useEffect(() => {
+    if (snapshot === savedRef.current) return
+    const timer = setTimeout(async () => {
+      setSaveState('saving')
+      const result = await saveSalaahSettings(JSON.parse(snapshot) as SalaahSettings).catch(() => ({
+        error: 'No connection. Your change is not saved yet.',
+      }))
       if ('error' in result) {
+        setSaveState('failed')
         showToast(result.error)
       } else {
-        showToast('Salaah settings saved')
+        savedRef.current = snapshot
+        setSaveState('saved')
       }
-    })
-  }
+    }, 500)
+    return () => clearTimeout(timer)
+  }, [snapshot, showToast])
 
   const countdownMs = now ? next.time.getTime() - now.getTime() : 0
 
@@ -373,11 +384,7 @@ export function SalaahClient({ initial }: { initial: SalaahSettings }) {
           Notifications
         </h2>
 
-        <div className="mt-3 flex items-center justify-between gap-4">
-          <div className="min-w-0">
-            <p className="text-[15px] font-semibold text-terracotta-900">Browser push</p>
-            <p className="text-[12px] text-[#8a7163]">Allow push on this device</p>
-          </div>
+        <div className="mt-3">
           <PushToggle />
         </div>
 
@@ -428,20 +435,18 @@ export function SalaahClient({ initial }: { initial: SalaahSettings }) {
             ))}
           </div>
           <p className="mt-2 text-[12px] text-[#8a7163]">
-            Reminders need browser push enabled above.
+            Each phone needs notifications turned on above.
           </p>
         </fieldset>
       </section>
 
-      {/* Save. */}
-      <button
-        type="button"
-        onClick={handleSave}
-        disabled={pending}
-        className="w-full rounded-full bg-terracotta-400 px-4 py-3 text-[15px] font-semibold text-cream-50 shadow-sm transition-colors hover:bg-terracotta-500 disabled:opacity-60"
-      >
-        {pending ? 'Saving…' : 'Save settings'}
-      </button>
+      <p aria-live="polite" className={`px-1 text-center text-[13px] ${saveState === 'failed' ? 'text-[#A63D2F]' : 'text-[#6B5547]'}`}>
+        {saveState === 'saving'
+          ? 'Saving…'
+          : saveState === 'failed'
+            ? 'Not saved. Change something again to retry.'
+            : 'Changes save by themselves and apply to both of you.'}
+      </p>
     </div>
   )
 }

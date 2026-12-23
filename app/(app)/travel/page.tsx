@@ -8,7 +8,6 @@ import {
   TRIP_STATUSES,
   TRIP_STATUS_LABELS,
   type TripRow,
-  type TripStatus,
 } from '@/components/travel/map'
 
 /** Short "8–14 Jul" style range from ISO dates, JHB locale. */
@@ -51,6 +50,47 @@ function monthLabel(iso: string | null): string | null {
   return d ? monthFormatter.format(d) : null
 }
 
+function TripList({ title, trips }: { title: string; trips: TripRow[] }) {
+  if (trips.length === 0) return null
+  return (
+    <div className="mt-6">
+      <h3 className="px-1 text-[11px] font-semibold tracking-[0.07em] text-sage-500 uppercase">
+        {title}
+      </h3>
+      <div className="mt-2 space-y-3">
+        {trips.map((trip) => {
+          const meta = [
+            trip.destination,
+            monthLabel(trip.start_date),
+            TRIP_STATUS_LABELS[trip.status].toLowerCase(),
+          ]
+            .filter(Boolean)
+            .join(' · ')
+          return (
+            <Link
+              key={trip.id}
+              href={`/travel/${trip.id}`}
+              className="flex items-center justify-between gap-4 rounded-[16px] border border-cream-300 bg-cream-50 px-[18px] py-[14px] transition-colors hover:bg-cream-100"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-[15px] font-semibold text-terracotta-900">
+                  {trip.name}
+                </p>
+                <p className="mt-0.5 text-[12px] text-[#8a7163]">{meta}</p>
+              </div>
+              {trip.budget_total != null && (
+                <span className="shrink-0 text-[14px] font-semibold text-sage-500">
+                  {formatZarRounded(trip.budget_total)}
+                </span>
+              )}
+            </Link>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 export default async function TravelPage() {
   const { householdId } = await requireHousehold()
   const supabase = await createClient()
@@ -82,10 +122,11 @@ export default async function TravelPage() {
       ) ?? null)
     : null
 
-  // Trips grouped by status (real data) for the planning list.
-  const grouped = new Map<TripStatus, TripRow[]>()
-  for (const status of TRIP_STATUSES) grouped.set(status, [])
-  for (const t of trips) grouped.get(t.status)?.push(t)
+  // Still-to-come trips ordered by status, with completed ones kept apart.
+  const planned = TRIP_STATUSES.filter((s) => s !== 'completed').flatMap((s) =>
+    trips.filter((t) => t.status === s),
+  )
+  const completed = trips.filter((t) => t.status === 'completed').reverse()
 
   const newTripPill = (
     <Link
@@ -96,8 +137,6 @@ export default async function TravelPage() {
     </Link>
   )
 
-  const hasPlanning = TRIP_STATUSES.some((s) => (grouped.get(s) ?? []).length > 0)
-
   return (
     <main className="min-h-screen px-[22px] pt-2 pb-[120px]">
       <div className="mx-auto max-w-2xl">
@@ -105,7 +144,10 @@ export default async function TravelPage() {
 
         {/* Next-trip hero — sage, white. Hidden gracefully when nothing upcoming. */}
         {countdown && heroTrip && (
-          <section className="rounded-[22px] bg-sage-700 p-[18px] text-cream-50">
+          <Link
+            href={`/travel/${heroTrip.id}`}
+            className="block rounded-[22px] bg-sage-700 p-[18px] text-cream-50"
+          >
             <p className="text-[11px] font-semibold tracking-[0.07em] text-sage-200 uppercase">
               Next trip &middot; {TRIP_STATUS_LABELS[heroTrip.status]}
             </p>
@@ -128,49 +170,12 @@ export default async function TravelPage() {
                 </p>
               </div>
             </div>
-          </section>
+          </Link>
         )}
 
-        {/* Planning list — rows from real trips grouped by status. */}
-        {hasPlanning && (
-          <div className="mt-6">
-            <h3 className="px-1 text-[11px] font-semibold tracking-[0.07em] text-sage-500 uppercase">
-              Planning
-            </h3>
-            <div className="mt-2 space-y-3">
-              {TRIP_STATUSES.map((status) => {
-                const list = grouped.get(status) ?? []
-                return list.map((trip) => {
-                  const month = monthLabel(trip.start_date)
-                  const meta = [month, TRIP_STATUS_LABELS[status].toLowerCase()]
-                    .filter(Boolean)
-                    .join(' · ')
-                  return (
-                    <Link
-                      key={trip.id}
-                      href={`/travel/${trip.id}`}
-                      className="flex items-center justify-between gap-4 rounded-[16px] border border-cream-300 bg-cream-50 px-[18px] py-[14px] transition-colors hover:bg-cream-100"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-[15px] font-semibold text-terracotta-900">
-                          {trip.name}
-                        </p>
-                        <p className="mt-0.5 text-[12px] text-[#8a7163]">
-                          {trip.destination ? `${trip.destination} · ${meta}` : meta}
-                        </p>
-                      </div>
-                      {trip.budget_total != null && (
-                        <span className="shrink-0 text-[14px] font-semibold text-sage-500">
-                          {formatZarRounded(trip.budget_total)}
-                        </span>
-                      )}
-                    </Link>
-                  )
-                })
-              })}
-            </div>
-          </div>
-        )}
+        {/* Trips still ahead, then the ones already done. */}
+        <TripList title="Planning" trips={planned} />
+        <TripList title="Completed" trips={completed} />
 
         {/* Empty state — no trips at all. */}
         {trips.length === 0 && (

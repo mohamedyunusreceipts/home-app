@@ -4,6 +4,7 @@ import { useMemo, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useShell } from '@/components/shell/shell-context'
 import { type HifzStatus } from '@/lib/quran/meta'
+import { todayKey } from '@/lib/today'
 import { setHifzStatus, markRevisedToday } from '../actions'
 
 export interface HifzState {
@@ -53,12 +54,14 @@ export function HifzClient({
     return { memorised, learning, notStarted }
   }, [state, surahs])
 
-  function changeStatus(surahNumber: number, next: HifzStatus) {
+  function changeStatus(surahNumber: number, next: HifzStatus | null) {
     const prev = state[surahNumber] ?? null
-    setState((s) => ({
-      ...s,
-      [surahNumber]: { status: next, lastRevisedOn: s[surahNumber]?.lastRevisedOn ?? null },
-    }))
+    setState((s) => {
+      const copy = { ...s }
+      if (next) copy[surahNumber] = { status: next, lastRevisedOn: s[surahNumber]?.lastRevisedOn ?? null }
+      else delete copy[surahNumber]
+      return copy
+    })
     startTransition(async () => {
       const result = await setHifzStatus(surahNumber, next)
       if ('error' in result) {
@@ -70,19 +73,20 @@ export function HifzClient({
         })
         showToast(result.error)
       } else {
-        showToast(next === 'memorised' ? 'Marked as memorised' : 'Marked as learning')
+        showToast(
+          next === null ? 'Set to not started' : next === 'memorised' ? 'Marked as memorised' : 'Marked as learning',
+        )
       }
     })
   }
 
   function revise(surahNumber: number) {
-    const today = new Date().toISOString().slice(0, 10)
     const prev = state[surahNumber] ?? null
     setState((s) => ({
       ...s,
       [surahNumber]: {
         status: s[surahNumber]?.status ?? 'learning',
-        lastRevisedOn: today,
+        lastRevisedOn: todayKey(),
       },
     }))
     startTransition(async () => {
@@ -126,7 +130,7 @@ export function HifzClient({
               {names.english}
             </Link>
             {bucket !== 'not-started' ? (
-              <p className="mt-0.5 text-[12px] text-[#8a7163]">
+              <p className="mt-0.5 text-[14px] text-[#8a7163]">
                 {formatRevised(entry?.lastRevisedOn ?? null)}
               </p>
             ) : null}
@@ -146,7 +150,7 @@ export function HifzClient({
               type="button"
               disabled={pending}
               onClick={() => changeStatus(surahNumber, 'memorised')}
-              className="rounded-full border border-[#7A9B7A] bg-[#F1F5F1] px-3 py-1.5 text-[12px] font-semibold text-[#3B523C] transition-opacity hover:opacity-90 disabled:opacity-60"
+              className="rounded-full border border-[#7A9B7A] bg-[#F1F5F1] px-3 min-h-[44px] text-[14px] font-semibold text-[#3B523C] transition-opacity hover:opacity-90 disabled:opacity-60"
             >
               Mark memorised
             </button>
@@ -156,7 +160,7 @@ export function HifzClient({
               type="button"
               disabled={pending}
               onClick={() => changeStatus(surahNumber, 'learning')}
-              className="rounded-full border border-cream-300 bg-white px-3 py-1.5 text-[12px] font-semibold text-[#8a7163] transition-colors hover:bg-cream-100 disabled:opacity-60"
+              className="rounded-full border border-cream-300 bg-white px-3 min-h-[44px] text-[14px] font-semibold text-[#8a7163] transition-colors hover:bg-cream-100 disabled:opacity-60"
             >
               {bucket === 'memorised' ? 'Back to learning' : 'Start learning'}
             </button>
@@ -166,9 +170,19 @@ export function HifzClient({
               type="button"
               disabled={pending}
               onClick={() => revise(surahNumber)}
-              className="rounded-full border border-terracotta-300 bg-[#FBF2EE] px-3 py-1.5 text-[12px] font-semibold text-terracotta-600 transition-opacity hover:opacity-90 disabled:opacity-60"
+              className="rounded-full border border-terracotta-300 bg-[#FBF2EE] px-3 min-h-[44px] text-[14px] font-semibold text-terracotta-600 transition-opacity hover:opacity-90 disabled:opacity-60"
             >
               Revised today
+            </button>
+          ) : null}
+          {bucket !== 'not-started' ? (
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => changeStatus(surahNumber, null)}
+              className="rounded-full px-3 min-h-[44px] text-[14px] font-semibold text-[#8a7163] transition-colors hover:bg-cream-100 disabled:opacity-60"
+            >
+              Not started
             </button>
           ) : null}
         </div>
@@ -196,22 +210,22 @@ export function HifzClient({
           <p className="font-serif text-[26px] font-semibold text-[#3B523C]">
             {buckets.memorised.length}
           </p>
-          <p className="text-[11px] font-medium text-sage-600">Memorised</p>
+          <p className="text-[14px] font-medium text-sage-600">Memorised</p>
         </div>
         <div className="rounded-[16px] border border-terracotta-100 bg-[#FBF2EE] px-3 py-4 text-center">
           <p className="font-serif text-[26px] font-semibold text-terracotta-600">
             {buckets.learning.length}
           </p>
-          <p className="text-[11px] font-medium text-terracotta-500">Learning</p>
+          <p className="text-[14px] font-medium text-terracotta-500">Learning</p>
         </div>
         <div className="rounded-[16px] border border-cream-300 bg-cream-50 px-3 py-4 text-center">
           <p className="font-serif text-[26px] font-semibold text-[#8a7163]">
             {buckets.notStarted.length}
           </p>
-          <p className="text-[11px] font-medium text-[#8a7163]">To start</p>
+          <p className="text-[14px] font-medium text-[#8a7163]">To start</p>
         </div>
       </div>
-      <p className="mt-2 text-center text-[12px] text-[#8a7163]">
+      <p className="mt-2 text-center text-[14px] text-[#8a7163]">
         {buckets.memorised.length} of {total} sūrahs memorised
       </p>
 

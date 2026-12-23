@@ -58,7 +58,7 @@ export function SettleUp({
   const [planError, setPlanError] = useState<string | null>(null)
 
   const square = outstanding <= 0 || owerId == null || owedId == null
-  // Only the person who currently owes can record a repayment / run a plan.
+  // Only the person who currently owes can run a payment plan.
   const iAmOwer = !square && owerId === currentUserId
 
   const repaid = originalOwed > 0 ? Math.max(0, originalOwed - outstanding) : 0
@@ -107,14 +107,19 @@ export function SettleUp({
 
   return (
     <div className="space-y-6">
-      {/* Record a repayment — only for the person who owes. */}
-      {iAmOwer && (
+      {/* Record a repayment — either person can log it. */}
+      {!square && (
         <Card>
           <CardHeader>
-            <CardTitle className="font-serif text-terracotta-700">Record a repayment</CardTitle>
+            <CardTitle className="font-serif text-terracotta-700">Log a repayment</CardTitle>
           </CardHeader>
           <CardContent>
-            <form action={handleRepay} className="space-y-4">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                void handleRepay(new FormData(e.currentTarget))
+              }}
+              className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <label htmlFor="amount" className="block text-sm font-medium text-sage-800">
@@ -169,7 +174,11 @@ export function SettleUp({
                 </p>
               )}
               <Button type="submit" disabled={repayPending} className="w-full">
-                {repayPending ? 'Recording…' : `Repay ${displayName(owedId!, members, currentUserId)}`}
+                {repayPending
+                  ? 'Saving…'
+                  : iAmOwer
+                    ? `I paid ${displayName(owedId!, members, currentUserId)}`
+                    : `${displayName(owerId!, members, currentUserId)} paid me`}
               </Button>
             </form>
           </CardContent>
@@ -208,26 +217,41 @@ export function SettleUp({
             {activePlan ? (
               <div className="space-y-3">
                 <p className="text-sm text-sage-700">
-                  Next installment:{' '}
+                  Next instalment:{' '}
                   <span className="font-medium text-sage-900">{formatDate(activePlan.next_due)}</span>{' '}
                   · <span className="font-medium text-sage-900">{formatZar(activePlan.installment_amount)}</span>
                 </p>
-                <form action={handleCancelPlan}>
+                <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                void handleCancelPlan(new FormData(e.currentTarget))
+              }}
+             >
                   <input type="hidden" name="plan_id" value={activePlan.id} />
                   <Button type="submit" variant="outline" disabled={planPending}>
                     {planPending ? 'Cancelling…' : 'Cancel plan'}
                   </Button>
+                  {planError ? (
+                    <p className="mt-2 text-sm text-terracotta-700" role="alert">
+                      {planError}
+                    </p>
+                  ) : null}
                 </form>
               </div>
             ) : (
-              <form action={handleSavePlan} className="space-y-4">
+              <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                void handleSavePlan(new FormData(e.currentTarget))
+              }}
+              className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-3">
                   <div className="space-y-2">
                     <label
                       htmlFor="installment_amount"
                       className="block text-sm font-medium text-sage-800"
                     >
-                      Installment (R)
+                      Instalment (R)
                     </label>
                     <input
                       id="installment_amount"

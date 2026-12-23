@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { rotateIcalTokenAction } from '@/app/(app)/calendar/actions'
+import { ConfirmButton, useAction } from './action-ui'
 
 export function FeedCard({
   initialToken,
@@ -12,23 +13,19 @@ export function FeedCard({
   origin: string
 }) {
   const [token, setToken] = useState<string | null>(initialToken)
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { pending, error, run } = useAction()
   const [copied, setCopied] = useState(false)
 
   const feedUrl = token ? `${origin.replace(/\/+$/, '')}/api/ical/${token}` : null
 
+  /** Mint a new link and show it. */
   async function rotate() {
-    setPending(true)
-    setError(null)
     const res = await rotateIcalTokenAction()
-    setPending(false)
-    if ('error' in res) {
-      setError(res.error)
-      return
+    if (!('error' in res)) {
+      setToken(res.token)
+      setCopied(false)
     }
-    setToken(res.token)
-    setCopied(false)
+    return res
   }
 
   async function copy() {
@@ -62,7 +59,7 @@ export function FeedCard({
         </div>
       ) : (
         <p className="text-sm text-sage-600">
-          No feed link yet. Generate one to subscribe from your calendar app.
+          No feed link yet. Create one to subscribe from your calendar app.
         </p>
       )}
 
@@ -72,14 +69,23 @@ export function FeedCard({
         </p>
       )}
 
-      <Button type="button" onClick={rotate} disabled={pending} size="sm">
-        {pending ? 'Working…' : token ? 'Rotate token' : 'Generate feed link'}
-      </Button>
-      {token && (
-        <p className="text-xs text-sage-500">
-          Rotating immediately invalidates the previous link. You&apos;ll need to
-          re-subscribe with the new URL.
-        </p>
+      {token ? (
+        <>
+          <ConfirmButton
+            action={rotate}
+            label="Replace link"
+            confirmLabel="Tap again — the old link will stop working"
+            doneMessage="New link ready"
+          />
+          <p className="text-xs text-sage-500">
+            Only do this if the link has leaked. The old link stops working straight
+            away, so every phone using it must subscribe again with the new one.
+          </p>
+        </>
+      ) : (
+        <Button type="button" onClick={() => run(rotate)} disabled={pending} size="lg">
+          {pending ? 'Working…' : 'Create feed link'}
+        </Button>
       )}
     </div>
   )

@@ -9,6 +9,7 @@ import { MbaClient } from './mba-client'
 import type { CourseVM, DeadlineVM, EventVM, FeedVM, ReadingVM, SessionVM } from './types'
 
 const DAY = 86_400_000
+const HAPPENS = new Set(['exam', 'quiz', 'presentation'])
 
 export default async function MbaPage() {
   const user = await requireUser()
@@ -109,7 +110,8 @@ export default async function MbaPage() {
       weight: d.weight as string | null,
       details: d.details as string | null,
       source: d.source as DeadlineSource,
-      done: d.done as boolean,
+      // An exam or presentation in the past has happened; it can't be overdue.
+      done: (d.done as boolean) || (HAPPENS.has(d.kind as string) && Date.parse(d.due_at as string) + 4 * 3_600_000 < now.getTime()),
     })),
   )
 

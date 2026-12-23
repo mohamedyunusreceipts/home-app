@@ -1,10 +1,17 @@
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
+import { ScreenHeader } from '@/components/shell/screen-header'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
 import { SectionNav } from '@/components/home/section-nav'
-import { SimpleCreateForm, homeInputClass } from '@/components/home/simple-create-form'
+import { AddSheet, EditSheet } from '@/components/home/action-sheets'
+import { ShoppingLinkFields } from '@/components/home/simple-fields'
 import type { ShoppingLinkRow } from '@/components/home/map'
-import { addShoppingLinkAction } from '../actions'
+import { normaliseUrl } from '@/components/home/url'
+import {
+  addShoppingLinkAction,
+  deleteShoppingLinkAction,
+  updateShoppingLinkAction,
+} from '../actions'
 
 export default async function ShoppingLinksPage() {
   const { householdId } = await requireHousehold()
@@ -30,119 +37,64 @@ export default async function ShoppingLinksPage() {
   }
 
   return (
-    <main className="min-h-screen p-8">
-      <div className="mx-auto max-w-3xl space-y-6">
-        <h1 className="font-serif text-3xl text-terracotta-700">Shopping links</h1>
-        <SectionNav active="/home/shopping" />
+    <main className="mx-auto max-w-3xl space-y-5 px-4 pt-2 pb-[120px]">
+      <ScreenHeader title="Shopping links" backHref="/home" backLabel="Back to House" />
+      <SectionNav active="/home/shopping" />
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="font-serif text-terracotta-700">Add a link</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <SimpleCreateForm action={addShoppingLinkAction} submitLabel="Add link">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <label
-                    htmlFor="label"
-                    className="block text-sm font-medium text-sage-800"
-                  >
-                    Label
-                  </label>
-                  <input
-                    id="label"
-                    name="label"
-                    type="text"
-                    required
-                    maxLength={120}
-                    placeholder="e.g. Robot vacuum"
-                    className={homeInputClass}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <label
-                    htmlFor="category"
-                    className="block text-sm font-medium text-sage-800"
-                  >
-                    Category <span className="text-sage-500">(optional)</span>
-                  </label>
-                  <input
-                    id="category"
-                    name="category"
-                    type="text"
-                    maxLength={60}
-                    placeholder="e.g. Appliances"
-                    className={homeInputClass}
-                  />
-                </div>
-              </div>
-              <div className="space-y-2">
-                <label htmlFor="url" className="block text-sm font-medium text-sage-800">
-                  URL
-                </label>
-                <input
-                  id="url"
-                  name="url"
-                  type="url"
-                  required
-                  placeholder="https://…"
-                  className={homeInputClass}
-                />
-              </div>
-              <div className="space-y-2">
-                <label htmlFor="notes" className="block text-sm font-medium text-sage-800">
-                  Notes <span className="text-sage-500">(optional)</span>
-                </label>
-                <input
-                  id="notes"
-                  name="notes"
-                  type="text"
-                  maxLength={200}
-                  placeholder="Why this one, price, etc."
-                  className={homeInputClass}
-                />
-              </div>
-            </SimpleCreateForm>
-          </CardContent>
-        </Card>
+      <AddSheet
+        label="Add a link"
+        title="Add a link"
+        action={addShoppingLinkAction}
+        saved="Link added"
+        submitLabel="Add link"
+      >
+        <ShoppingLinkFields />
+      </AddSheet>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="font-serif text-terracotta-700">Saved links</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {links.length === 0 ? (
-              <p className="text-sage-600">No links yet. Add your first one above.</p>
-            ) : (
-              [...grouped.entries()].map(([category, items]) => (
-                <div key={category} className="space-y-2">
-                  <h2 className="text-sm font-semibold text-sage-700">{category}</h2>
-                  <ul className="space-y-2">
-                    {items.map((link) => (
-                      <li
-                        key={link.id}
-                        className="rounded-md border border-sage-200 bg-cream-50 px-4 py-3"
-                      >
+      <Card>
+        <CardContent className="space-y-4">
+          {links.length === 0 ? (
+            <p className="text-sage-600">No links yet. Add your first one above.</p>
+          ) : (
+            [...grouped.entries()].map(([category, items]) => (
+              <div key={category} className="space-y-2">
+                <h2 className="text-sm font-semibold text-sage-700">{category}</h2>
+                <ul className="space-y-2">
+                  {items.map((link) => (
+                    <li
+                      key={link.id}
+                      className="flex items-center gap-2 rounded-md border border-sage-200 bg-cream-50 py-2 pr-2 pl-4"
+                    >
+                      <div className="min-w-0 flex-1">
                         <a
-                          href={link.url}
+                          href={normaliseUrl(link.url) ?? undefined}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="font-medium text-terracotta-700 hover:underline"
+                          className="flex min-h-[44px] items-center font-medium break-words text-terracotta-700 hover:underline"
                         >
                           {link.label}
                         </a>
                         {link.notes && (
-                          <p className="text-sm text-sage-600">{link.notes}</p>
+                          <p className="pb-1 text-sm break-words text-sage-600">{link.notes}</p>
                         )}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))
-            )}
-          </CardContent>
-        </Card>
-      </div>
+                      </div>
+                      <EditSheet
+                        itemName={link.label}
+                        title="Edit link"
+                        action={updateShoppingLinkAction.bind(null, link.id)}
+                        onDelete={deleteShoppingLinkAction.bind(null, link.id)}
+                        deleteLabel="Delete link"
+                      >
+                        <ShoppingLinkFields row={link} />
+                      </EditSheet>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))
+          )}
+        </CardContent>
+      </Card>
     </main>
   )
 }

@@ -10,7 +10,7 @@ export interface EnrichedExample {
   surah: number
   ayah: number
   note: string
-  arabic: string
+  words: { text: string; focus: boolean }[]
   surahName: string
 }
 
@@ -60,7 +60,9 @@ export function TajweedClient({ rules }: { rules: EnrichedRule[] }) {
     }
     el.src = audioUrl(surah, ayah, DEFAULT_RECITER)
     setPlaying(key)
-    void el.play().catch(() => {
+    void el.play().catch((e: unknown) => {
+      // Tapping another example interrupts this one; that isn't a failure.
+      if (e instanceof DOMException && e.name === 'AbortError') return
       setPlaying(null)
       showToast('Could not play the recitation.')
     })
@@ -96,7 +98,7 @@ export function TajweedClient({ rules }: { rules: EnrichedRule[] }) {
                     </span>
                   ) : null}
                 </div>
-                <p className="mt-0.5 text-[12px] leading-snug text-[#8a7163]">
+                <p className="mt-0.5 text-[14px] leading-snug text-[#8a7163]">
                   {rule.summary}
                 </p>
               </div>
@@ -118,11 +120,11 @@ export function TajweedClient({ rules }: { rules: EnrichedRule[] }) {
 
             {open ? (
               <div className="border-t border-[#F2EBDF] px-[18px] pb-[16px] pt-3">
-                <p className="text-[13px] leading-relaxed text-terracotta-900">
+                <p className="text-[14px] leading-relaxed text-terracotta-900">
                   {rule.detail}
                 </p>
 
-                <p className="mt-4 text-[11px] font-semibold tracking-[0.07em] text-sage-500 uppercase">
+                <p className="mt-4 text-[14px] font-semibold text-sage-600">
                   Examples
                 </p>
                 <div className="mt-2 space-y-2">
@@ -143,7 +145,7 @@ export function TajweedClient({ rules }: { rules: EnrichedRule[] }) {
                                 ? `Stop ${ex.surahName} ${ex.ayah}`
                                 : `Play ${ex.surahName} ${ex.ayah}`
                             }
-                            className="mt-1 flex size-[32px] shrink-0 items-center justify-center rounded-full bg-[#F1F5F1] text-[#3B523C] transition-colors hover:bg-[#DCE7DC]"
+                            className="mt-1 flex size-11 shrink-0 items-center justify-center rounded-full bg-[#F1F5F1] text-[#3B523C] transition-colors hover:bg-[#DCE7DC]"
                           >
                             {isPlaying ? (
                               <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -161,15 +163,19 @@ export function TajweedClient({ rules }: { rules: EnrichedRule[] }) {
                             dir="rtl"
                             lang="ar"
                           >
-                            {ex.arabic}
+                            {ex.words.map((w, i) => (
+                              <span key={i} className={w.focus ? 'text-terracotta-500' : undefined}>
+                                {w.text}{' '}
+                              </span>
+                            ))}
                           </p>
                         </div>
                         <div className="mt-2 flex items-baseline justify-between gap-2 border-t border-[#F2EBDF] pt-2">
-                          <p className="text-[11px] font-medium text-sage-600">
+                          <p className="text-[14px] font-medium text-sage-600">
                             {ex.surahName} · {ex.surah}:{ex.ayah}
                           </p>
                         </div>
-                        <p className="mt-1 text-[12px] leading-relaxed text-[#8a7163]">
+                        <p className="mt-1 text-[14px] leading-relaxed text-[#8a7163]">
                           {ex.note}
                         </p>
                       </div>

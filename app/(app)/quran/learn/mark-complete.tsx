@@ -5,7 +5,7 @@ import { useShell } from '@/components/shell/shell-context'
 import { completeLesson } from '../actions'
 
 /**
- * Shared "Mark level complete" control for the basics/tajwīd lessons. Calls the
+ * Shared "Mark as done" control for the basics/tajwīd lessons. Calls the
  * completeLesson server action (idempotent) and reflects a done state.
  */
 export function MarkComplete({
@@ -27,7 +27,7 @@ export function MarkComplete({
         showToast(result.error)
       } else {
         setDone(true)
-        showToast('Level marked complete')
+        showToast('Marked as done')
       }
     })
   }
@@ -64,7 +64,7 @@ export function MarkComplete({
       ) : pending ? (
         'Saving…'
       ) : (
-        'Mark level complete'
+        'Mark as done'
       )}
     </button>
   )

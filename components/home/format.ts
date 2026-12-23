@@ -3,6 +3,8 @@
 // per the module-boundary rule in design spec §3.2). Mirrors the pattern in
 // components/mortgage/format.ts.
 
+import { todayKey } from '@/lib/today'
+
 const dateFormatter = new Intl.DateTimeFormat('en-ZA', {
   day: '2-digit',
   month: 'short',
@@ -62,16 +64,14 @@ export function formatProjectStatus(status: string | null | undefined): string {
 
 /**
  * Relative due-date helper for the tick-off lists. Returns a short phrase like
- * "Overdue", "Due today", "Due tomorrow", or the formatted date. Compares dates
- * at day granularity in the app's timezone is approximated via local Date math
- * (next_due is a date-only column).
+ * "Overdue", "Due today", "Due tomorrow", or the formatted date. Compares
+ * calendar dates in South Africa (next_due is a date-only column).
  */
 export function describeDue(nextDue: string | null | undefined, now: Date = new Date()): string {
   if (!nextDue) return 'No due date'
-  const due = new Date(`${nextDue.slice(0, 10)}T00:00:00`)
-  if (Number.isNaN(due.getTime())) return '—'
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const diffDays = Math.round((due.getTime() - today.getTime()) / 86_400_000)
+  const due = Date.parse(`${nextDue.slice(0, 10)}T00:00:00Z`)
+  if (Number.isNaN(due)) return '—'
+  const diffDays = Math.round((due - Date.parse(`${todayKey(now)}T00:00:00Z`)) / 86_400_000)
   if (diffDays < 0) return 'Overdue'
   if (diffDays === 0) return 'Due today'
   if (diffDays === 1) return 'Due tomorrow'

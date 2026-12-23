@@ -3,7 +3,8 @@
 import { revalidatePath } from 'next/cache'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
-import { nextOccurrence } from '@/lib/rrule'
+import { todayKey } from '@/lib/today'
+import { nextDueDate } from '@/components/home/next-due'
 
 export type MarkBillPaidResult =
   | { error: string }
@@ -12,19 +13,19 @@ export type MarkBillPaidResult =
 /**
  * Mark a bill or subscription as paid from the Today timeline.
  *
- * Mirrors the chore tick-off pattern (components/home/map → computeTickOff):
- * loads the row's recurrence, and when it carries an RRULE advances the due
- * column (`next_due` for bills, `next_charge` for subscriptions) to the next
- * occurrence strictly after now via lib/rrule `nextOccurrence`. A one-off bill
- * (no rrule) has its due date cleared, so it drops out of "due today".
+ * Moves the due column (`next_due` for bills, `next_charge` for subscriptions)
+ * on from its current date by the row's RRULE, so a bill due on the 1st stays on
+ * the 1st however late it's paid. A one-off bill has its due date cleared, so it
+ * drops out of "due today". `seenDue` is the due date the caller was looking at:
+ * if it has moved on, the other person already marked it paid.
  *
  * RLS already scopes rows to the caller's household; we also filter by
- * household_id for safety. Never throws on a bad rule — an unparseable RRULE
- * just clears the due date rather than blocking the action.
+ * household_id for safety.
  */
 export async function markBillPaidAction(
   kind: 'bill' | 'subscription',
   id: string,
+  seenDue: string,
 ): Promise<MarkBillPaidResult> {
   const { householdId } = await requireHousehold()
   const supabase = await createClient()
@@ -34,26 +35,20 @@ export async function markBillPaidAction(
 
   const { data: row, error: loadError } = await supabase
     .from(table)
-    .select(`id, recurrence_rrule`)
+    .select(`recurrence_rrule, due:${dueColumn}`)
     .eq('id', id)
     .eq('household_id', householdId)
-    .maybeSingle<{ id: string; recurrence_rrule: string | null }>()
+    .is('deleted_at', null)
+    .maybeSingle<{ recurrence_rrule: string | null; due: string | null }>()
 
   if (loadError) return { error: loadError.message }
   if (!row) return { error: 'That bill no longer exists.' }
-
-  let nextDue: string | null = null
-  if (row.recurrence_rrule && row.recurrence_rrule.trim() !== '') {
-    try {
-      const next = nextOccurrence(row.recurrence_rrule, new Date())
-      // The due columns are date-only; lib/rrule returns occurrence components
-      // as UTC wall-clock, so the UTC calendar date is the next due date.
-      if (next) nextDue = next.toISOString().slice(0, 10)
-    } catch {
-      nextDue = null
-    }
+  if (row.due !== seenDue) {
+    revalidatePath('/dashboard')
+    return { success: true, nextDue: row.due }
   }
 
+  const nextDue = nextDueDate(row.recurrence_rrule, row.due, todayKey())
   const { error } = await supabase
     .from(table)
     .update({ [dueColumn]: nextDue })
@@ -62,5 +57,6 @@ export async function markBillPaidAction(
 
   if (error) return { error: error.message }
   revalidatePath('/dashboard')
+  revalidatePath('/money', 'layout')
   return { success: true, nextDue }
 }

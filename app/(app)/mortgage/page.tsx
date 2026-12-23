@@ -2,259 +2,213 @@ import Link from 'next/link'
 import { ScreenHeader } from '@/components/shell/screen-header'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
-import { availableRedraw, amortisationSchedule } from '@/lib/mortgage/engine'
-import { BalanceChart, type BalancePoint } from '@/components/mortgage/balance-chart'
-import { formatZar, formatZarRounded } from '@/components/mortgage/format'
-import {
-  toBondConfig,
-  toMonthlyStatement,
-  type MortgageRow,
-  type StatementRow,
-} from '@/components/mortgage/map'
+import { accessible, interestShare } from '@/lib/mortgage/ledger'
+import { dateLabel, loadHouseholdFinance, monthLabel, purchaseTotals } from '@/lib/household-finance'
+import { formatZarRounded as zar } from '@/components/money/format'
+import { Banner, LinkRow, Page, PairTable, Panel, ShareBar, Tile } from '@/components/money/blocks'
+import { LifetimeChart } from '@/components/mortgage/lifetime-chart'
+import { formatRate } from '@/components/mortgage/format'
 
-/** Short "Jun 2026" style month label for the hero subtext (JHB locale). */
-const shortMonthFormatter = new Intl.DateTimeFormat('en-ZA', {
-  month: 'short',
-  year: 'numeric',
-  timeZone: 'Africa/Johannesburg',
-})
-
-function shortMonth(iso: string | null | undefined): string {
-  if (!iso) return '—'
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '—'
-  return shortMonthFormatter.format(d)
-}
-
-/** Render whole-months ahead as a compact "3 yrs" / "8 mo" / "1 yr 2 mo" label. */
-function aheadLabel(months: number): string {
-  if (months <= 0) return 'On track'
-  const years = Math.floor(months / 12)
-  const rem = months % 12
-  if (years === 0) return `${rem} mo`
-  if (rem === 0) return `${years} ${years === 1 ? 'yr' : 'yrs'}`
-  return `${years} ${years === 1 ? 'yr' : 'yrs'} ${rem} mo`
-}
+const RULE_NAME = {
+  extras_less_interest: 'Your extras, less your share of interest',
+  extras_only: 'Your extras, in full',
+  bank_share: 'Share of what the bank allows',
+} as const
 
 export default async function MortgagePage() {
-  const { householdId } = await requireHousehold()
+  const { user, householdId } = await requireHousehold()
   const supabase = await createClient()
+  const f = await loadHouseholdFinance(supabase, householdId, user.id)
+  const bond = f.bond
 
-  const { data: mortgage } = await supabase
-    .from('mortgages')
-    .select(
-      'id, household_id, lender, account_ref, original_principal, start_date, term_months, contractual_instalment, current_annual_rate, rate_is_prime_linked, prime_delta',
-    )
-    .eq('household_id', householdId)
-    .maybeSingle<MortgageRow>()
-
-  const editChip = (
-    <Link
-      href="/mortgage/setup"
-      className="inline-flex items-center rounded-full border border-cream-300 bg-cream-50 px-4 py-1.5 text-[13px] font-semibold text-sage-600 transition-colors hover:bg-cream-100"
-    >
-      Edit
-    </Link>
-  )
-
-  // Warm empty state — no bond configured yet.
-  if (!mortgage) {
+  if (!bond) {
     return (
-      <main className="min-h-screen px-[22px] pt-2 pb-[120px]">
-        <div className="mx-auto max-w-2xl">
-          <ScreenHeader title="Bond" />
-          <div className="mt-6 rounded-[16px] border border-cream-300 bg-cream-50 px-[18px] py-8 text-center">
-            <p className="font-serif text-[18px] font-semibold text-terracotta-900">
-              Let&apos;s set up your access bond
+      <Page>
+        <ScreenHeader title="Bond" />
+        <Panel>
+          <div className="py-4 text-center">
+            <p className="font-serif text-[19px] font-semibold text-terracotta-900">
+              Let&apos;s set up your bond
             </p>
-            <p className="mx-auto mt-2 max-w-sm text-[13px] text-[#8a7163]">
-              Track what you&apos;ve paid down, how far ahead of schedule you are, and
-              how much you can redraw — all in one place. Start by capturing your
-              bond&apos;s details.
+            <p className="mx-auto mt-2 max-w-sm text-[14px] text-[#6B5547]">
+              See what you owe, who has put in what, and how much each of you can take back out.
             </p>
-            <div className="mt-4 flex justify-center">
-              <Link
-                href="/mortgage/setup"
-                className="inline-flex items-center rounded-full bg-terracotta-400 px-4 py-2 text-[13px] font-semibold text-cream-50 shadow-sm transition-colors hover:bg-terracotta-500"
-              >
-                Set up your bond
-              </Link>
-            </div>
+            <Link
+              href="/mortgage/setup"
+              className="mt-4 inline-flex min-h-[46px] items-center rounded-full bg-terracotta-400 px-6 text-[15px] font-semibold text-cream-50 hover:bg-terracotta-500"
+            >
+              Set up your bond
+            </Link>
           </div>
-        </div>
-      </main>
+        </Panel>
+      </Page>
     )
   }
 
-  const { data: statementRows } = await supabase
-    .from('mortgage_statements')
-    .select(
-      'id, household_id, mortgage_id, statement_month, closing_balance, interest_charged, annual_rate, total_paid, note',
-    )
-    .eq('mortgage_id', mortgage.id)
-    .order('statement_month', { ascending: true })
-    .returns<StatementRow[]>()
-
-  const rows = statementRows ?? []
-  const config = toBondConfig(mortgage)
-  const statements = rows.map(toMonthlyStatement)
-  const latest = rows[rows.length - 1] ?? null
-
-  // Engine-derived figures (only meaningful once we have at least one statement).
-  const latestMonth = latest?.statement_month ?? config.startDate
-  const redraw = latest ? availableRedraw(config, statements, latestMonth) : 0
-  const currentBalance = latest?.closing_balance ?? config.originalPrincipal
-  const principalPaidDown = config.originalPrincipal - currentBalance
-
-  // Months ahead of schedule: compare the original amortisation balance for the
-  // same elapsed number of months against the actual current balance.
-  const schedule = amortisationSchedule(
-    config.originalPrincipal,
-    config.currentAnnualRate,
-    config.termMonths,
-    config.contractualInstalment,
-  )
-  const elapsedMonths = rows.length
-  const scheduledBalance = schedule[Math.max(0, elapsedMonths - 1)]?.closingBalance
-  let monthsAhead = 0
-  if (latest && scheduledBalance != null && currentBalance < scheduledBalance) {
-    // Walk forward through the schedule until projected balance drops to the
-    // actual balance — that gap is how many months ahead we are.
-    for (let i = elapsedMonths; i < schedule.length; i++) {
-      if ((schedule[i]?.closingBalance ?? 0) <= currentBalance) {
-        monthsAhead = i - (elapsedMonths - 1)
-        break
-      }
+  const { now, started, paidOffMonth, interestSaved, milestones } = bond.summary
+  const a = f.a.name
+  const b = f.b.name
+  const pay = now.instalment + now.fee
+  const next = bond.ledger[now.index]
+  const nextPay = next ? next.instalment + next.fee : 0
+  const drops = pay - nextPay > 1
+  const paidOff = 1 - now.closing / bond.principal
+  const contributed = { a: now.cumNormal.a + now.cumExtras.a, b: now.cumNormal.b + now.cumExtras.b }
+  const total = contributed.a + contributed.b
+  const purchase = purchaseTotals(f)
+  const stake = { a: purchase.a + contributed.a, b: purchase.b + contributed.b }
+  const stakeTotal = stake.a + stake.b
+  const ahead = stake.a - stakeTotal * f.ownershipA
+  const rules = (['extras_less_interest', 'extras_only', 'bank_share'] as const).map((rule) => {
+    const v = accessible(now, rule)
+    return {
+      label: RULE_NAME[rule] + (rule === bond.accessRule ? ' (your rule)' : ''),
+      a: zar(v.a),
+      b: zar(v.b),
+      strong: rule === bond.accessRule,
     }
-  }
-
-  // Build chart points: actual closing balance vs the original schedule.
-  const chartPoints: BalancePoint[] = rows.map((r, i) => ({
-    month: r.statement_month,
-    actual: r.closing_balance,
-    shadow: schedule[i]?.closingBalance ?? config.originalPrincipal,
-  }))
-
-  const lenderLine = [mortgage.lender, latest ? `as at ${shortMonth(latestMonth)}` : null]
-    .filter(Boolean)
-    .join(' · ')
+  })
 
   return (
-    <main className="min-h-screen px-[22px] pt-2 pb-[120px]">
-      <div className="mx-auto max-w-2xl">
-        <ScreenHeader title="Bond" action={editChip} />
+    <Page>
+      <ScreenHeader title="Bond" />
 
-        {/* Redraw hero — terracotta, white. */}
-        <section className="rounded-[22px] bg-[#C77B5C] p-[18px] text-cream-50">
-          <p className="text-[11px] font-semibold tracking-[0.07em] text-cream-50/85 uppercase">
-            Available to redraw
-          </p>
-          <p className="mt-2 break-words font-serif text-[clamp(30px,10vw,42px)] font-semibold leading-none tabular-nums">
-            {formatZarRounded(redraw)}
-          </p>
-          <p className="mt-2 text-[13px] text-cream-50/90">
-            {latest ? lenderLine : 'Add a statement to calculate your redraw'}
-          </p>
-        </section>
+      {!started ? (
+        <Banner>
+          Your first instalment is in <strong>{monthLabel(bond.startDate)}</strong>. Until then, these
+          figures show where you&apos;ll be after that first month.
+        </Banner>
+      ) : null}
 
-        {/* Two stat tiles. */}
-        <div className="mt-4 grid grid-cols-2 gap-3">
-          <div className="rounded-[16px] border border-cream-300 bg-cream-50 px-[18px] py-4">
-            <p className="text-[11px] font-semibold tracking-[0.07em] text-sage-500 uppercase">
-              Outstanding
-            </p>
-            <p className="mt-1 break-words font-serif text-[clamp(16px,5.5vw,22px)] font-semibold tabular-nums text-terracotta-900">
-              {formatZar(currentBalance)}
-            </p>
-          </div>
-          <div className="rounded-[16px] border border-cream-300 bg-cream-50 px-[18px] py-4">
-            <p className="text-[11px] font-semibold tracking-[0.07em] text-sage-500 uppercase">
-              Paid down
-            </p>
-            <p className="mt-1 break-words font-serif text-[clamp(16px,5.5vw,22px)] font-semibold tabular-nums text-terracotta-900">
-              {formatZar(principalPaidDown)}
-            </p>
-          </div>
+      <section className="rounded-[22px] bg-[#C77B5C] p-[18px] text-cream-50">
+        <p className="text-[13px] font-medium text-cream-50/90">
+          {started ? 'You still owe' : `You'll owe after ${monthLabel(now.month)}`}
+        </p>
+        <p className="mt-1 font-serif text-[clamp(30px,10vw,42px)] leading-none font-semibold break-words tabular-nums">
+          {zar(now.closing)}
+        </p>
+        <div className="mt-4 h-2.5 overflow-hidden rounded-full bg-cream-50/25">
+          <div className="h-full rounded-full bg-cream-50" style={{ width: `${Math.round(paidOff * 100)}%` }} />
         </div>
+        <p className="mt-2 text-[13px] text-cream-50/95">
+          {Math.round(paidOff * 100)}% of {zar(bond.principal)} paid off
+          {paidOffMonth ? ` · done by ${monthLabel(paidOffMonth)}` : ''}
+        </p>
+      </section>
 
-        {/* Ahead-of-schedule strip. */}
-        <section className="mt-3 flex items-center justify-between gap-4 rounded-[16px] border border-[#DCE7DC] bg-[#F1F5F1] px-[18px] py-4">
-          <div className="min-w-0">
-            <p className="text-[11px] font-semibold tracking-[0.07em] text-sage-500 uppercase">
-              Ahead of schedule
-            </p>
-            <p className="mt-0.5 text-[13px] text-sage-600">
-              {monthsAhead > 0
-                ? 'Paying down faster than plan'
-                : 'Keep adding extra to get ahead'}
-            </p>
-          </div>
-          <p className="shrink-0 font-serif text-[26px] font-semibold text-[#3B523C]">
-            {aheadLabel(monthsAhead)}
-          </p>
-        </section>
-
-        {/* Balance vs schedule card. */}
-        <section className="mt-3 rounded-[20px] border border-cream-300 bg-cream-50 p-[18px]">
-          <div className="flex items-center justify-between gap-4">
-            <h2 className="text-[11px] font-semibold tracking-[0.07em] text-sage-500 uppercase">
-              Balance vs schedule
-            </h2>
-            <div className="flex items-center gap-3 text-[11px] font-medium text-sage-600">
-              <span className="flex items-center gap-1.5">
-                <span
-                  className="inline-block h-2.5 w-2.5 rounded-[3px] bg-[#95B695]"
-                  aria-hidden
-                />
-                Actual
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span
-                  className="inline-block h-2.5 w-2.5 rounded-[3px] bg-[#DBCFB7]"
-                  aria-hidden
-                />
-                Plan
-              </span>
-            </div>
-          </div>
-          <div className="mt-4">
-            <BalanceChart points={chartPoints} />
-          </div>
-        </section>
-
-        {/* Sub-navigation. */}
-        <nav className="mt-3 space-y-2">
-          {[
-            { href: '/mortgage/statements', label: 'Statements' },
-            { href: '/mortgage/transactions', label: 'Contributions' },
-            { href: '/mortgage/calculators', label: 'Calculators' },
-            { href: '/mortgage/setup', label: 'Bond setup' },
-          ].map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="flex items-center justify-between gap-4 rounded-[16px] border border-cream-300 bg-cream-50 px-[18px] py-[14px] transition-colors hover:bg-cream-100"
-            >
-              <span className="text-[15px] font-semibold text-terracotta-900">
-                {item.label}
-              </span>
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#C8B79C"
-                strokeWidth="1.9"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M9 18l6-6-6-6" />
-              </svg>
-            </Link>
-          ))}
-        </nav>
+      <div className="grid grid-cols-2 gap-2.5">
+        <Tile
+          label={`Instalment, ${monthLabel(now.month)}`}
+          value={zar(pay)}
+          note={`${a} ${zar(now.normal.a)} · ${b} ${zar(now.normal.b)}`}
+        />
+        <Tile
+          label="Interest rate"
+          value={formatRate(now.rate)}
+          note={bond.primeLinked ? `Prime ${bond.primeDelta < 0 ? '−' : '+'} ${Math.abs(bond.primeDelta)}%` : 'Fixed to this bond'}
+        />
+        <Tile label="Bank lets you redraw" value={zar(now.redraw)} note="Original schedule less what you owe" />
+        <Tile label="Interest you'll save" value={zar(interestSaved)} note="Over the life of the bond" />
       </div>
-    </main>
+
+      {drops ? (
+        <Banner>
+          The instalment drops to <strong>{zar(nextPay)}</strong> from {monthLabel(next!.month)}, because
+          your lump sums bring the balance down.
+          {bond.extraMode === 'term_fixed'
+            ? ' This assumes the bank recalculates it when you pay in extra. Confirm with them: many access bonds keep the instalment unless you ask.'
+            : ''}
+        </Banner>
+      ) : null}
+
+      <Panel title="What each of you can take out" aside={RULE_NAME[bond.accessRule]}>
+        <div className="grid grid-cols-2 gap-2.5">
+          <Tile label={a} value={zar(bond.access.a)} note={`of ${zar(Math.max(0, now.cumExtras.a))} extra paid in`} />
+          <Tile label={b} value={zar(bond.access.b)} note={`of ${zar(Math.max(0, now.cumExtras.b))} extra paid in`} />
+        </div>
+        <details className="mt-3 text-[13.5px] text-[#6B5547]">
+          <summary className="min-h-[32px] cursor-pointer font-semibold text-sage-600">
+            How is this worked out?
+          </summary>
+          <p className="mt-1">
+            {(interestShare(now) * 100).toFixed(1)}% of all the money you&apos;ve paid in so far goes to
+            interest and fees, so each person&apos;s extras are reduced by that much. You can never take
+            out more than the bank has available. Here are the other ways to share it:
+          </p>
+          <div className="mt-2">
+            <PairTable a={a} b={b} rows={rules} showTotal={false} />
+          </div>
+          <Link href="/mortgage/setup" className="mt-2 inline-block font-semibold text-sage-600 underline">
+            Change the rule
+          </Link>
+        </details>
+      </Panel>
+
+      <Panel title="Who has put in what" aside={zar(total)}>
+        {total > 0 ? <ShareBar a={a} b={b} shareA={contributed.a / total} /> : null}
+        <div className="mt-3">
+          <PairTable
+            a={a}
+            b={b}
+            rows={[
+              { label: 'Instalments and fees', a: zar(now.cumNormal.a), b: zar(now.cumNormal.b), total: zar(now.cumNormal.a + now.cumNormal.b) },
+              { label: 'Extra, less withdrawals', a: zar(now.cumExtras.a), b: zar(now.cumExtras.b), total: zar(now.cumExtras.a + now.cumExtras.b) },
+              { label: 'Total into the bond', a: zar(contributed.a), b: zar(contributed.b), total: zar(total), strong: true },
+            ]}
+          />
+        </div>
+      </Panel>
+
+      <Panel title="Your stake in the home" aside={`Owned ${Math.round(f.ownershipA * 100)} / ${100 - Math.round(f.ownershipA * 100)}`}>
+        <PairTable
+          a={a}
+          b={b}
+          rows={[
+            { label: 'Deposit and buying costs', a: zar(purchase.a), b: zar(purchase.b), total: zar(purchase.a + purchase.b) },
+            { label: 'Into the bond', a: zar(contributed.a), b: zar(contributed.b), total: zar(total) },
+            { label: 'Total stake', a: zar(stake.a), b: zar(stake.b), total: zar(stakeTotal), strong: true },
+          ]}
+        />
+        {Math.abs(ahead) > 1 ? (
+          <p className="mt-3 text-[13.5px] text-[#6B5547]">
+            <strong className="text-terracotta-900">{ahead > 0 ? a : b}</strong> has put in{' '}
+            {zar(Math.abs(ahead))} more than their ownership share.
+          </p>
+        ) : null}
+      </Panel>
+
+      <Panel title="Getting to zero" aside={paidOffMonth ? monthLabel(paidOffMonth) : undefined}>
+        <LifetimeChart
+          points={bond.ledger
+            .filter((r) => r.index % 6 === 1 || r.index === bond.ledger.length)
+            .map((r) => ({ month: r.month, actual: r.closing, plan: r.scheduledClosing }))}
+          nowMonth={started ? now.month : null}
+        />
+        <ul className="mt-3 divide-y divide-[#F2EBDF] text-[14px]">
+          {milestones.map((m) => (
+            <li key={m.label} className="flex items-center justify-between gap-3 py-2">
+              <span className="text-terracotta-900">{m.label}</span>
+              <span className="text-[#6B5547]">
+                {m.reached ? '✓ ' : ''}
+                {m.month ? monthLabel(m.month) : 'After the term'}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Panel>
+
+      <nav aria-label="Bond" className="space-y-2">
+        <LinkRow href="/mortgage/transactions" label="Extra payments and withdrawals" note={`${bond.transactions.length} logged`} />
+        <LinkRow
+          href="/mortgage/rates"
+          label="Interest rate changes"
+          note={bond.rateChanges[0] ? `Last: ${dateLabel(bond.rateChanges[0].effectiveOn)}` : 'Add one after each Reserve Bank change'}
+        />
+        <LinkRow href="/mortgage/purchase" label="Deposit and buying costs" note={`${zar(purchase.a + purchase.b)} so far`} />
+        <LinkRow href="/mortgage/statements" label="Check against your bank statement" note="Optional, once a month" />
+        <LinkRow href="/mortgage/calculators" label="What if we pay extra?" />
+        <LinkRow href="/mortgage/setup" label="Bond details" note="Amount, rate, term and rules" />
+      </nav>
+    </Page>
   )
 }

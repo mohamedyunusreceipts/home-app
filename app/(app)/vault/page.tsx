@@ -15,13 +15,34 @@ import type {
   ExpiringEntry,
 } from '@/components/vault/map'
 import {
-  DocumentForm,
-  EmergencyContactForm,
-  VehicleForm,
-  VehicleDocForm,
-  WarrantyForm,
-  GiftIdeaForm,
+  DocumentEditor,
+  EmergencyContactEditor,
+  VehicleEditor,
+  VehicleDocEditor,
+  WarrantyEditor,
+  GiftIdeaEditor,
 } from './forms'
+
+/** Link to a file attached from Google Drive. */
+function FileLink({ id }: { id: string | null }) {
+  if (!id) return null
+  return (
+    <a
+      href={`https://drive.google.com/file/d/${encodeURIComponent(id)}/view`}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex min-h-[44px] items-center text-sm font-semibold text-terracotta-700 underline"
+    >
+      Open file
+    </a>
+  )
+}
+
+/** Saved notes, shown in full with their line breaks. */
+function Notes({ text }: { text: string | null }) {
+  if (!text) return null
+  return <p className="mt-1 whitespace-pre-wrap break-words text-xs text-sage-600">{text}</p>
+}
 
 /** A collapsible Vault section: the row is the summary; the list + create form
  *  live inside, one tap away. */
@@ -119,6 +140,8 @@ export default async function VaultPage() {
   const vehicleLabel = (id: string) =>
     vehicles.find((v) => v.id === id)?.label ?? 'Vehicle'
 
+  const vehicleOptions = vehicles.map((v) => ({ id: v.id, label: v.label }))
+
   // ── Upcoming expiries (spec §9.7: reminders at 60/30/7 days) ──
   // Gather every expiry-bearing row, keep those within the next 60 days (or
   // already overdue), and sort soonest first.
@@ -132,17 +155,20 @@ export default async function VaultPage() {
   for (const v of vehicles) {
     if (v.insurance_expiry) expiring.push({ label: v.label, detail: `Vehicle insurance · ${formatDate(v.insurance_expiry)}`, date: v.insurance_expiry })
     if (v.license_expiry) expiring.push({ label: v.label, detail: `Vehicle licence · ${formatDate(v.license_expiry)}`, date: v.license_expiry })
-    if (v.service_due_date) expiring.push({ label: v.label, detail: `Service due · ${formatDate(v.service_due_date)}`, date: v.service_due_date })
+    if (v.service_due_date) expiring.push({ label: v.label, detail: `Service due · ${formatDate(v.service_due_date)}`, date: v.service_due_date, pastLabel: 'Overdue' })
   }
   for (const vd of vehicleDocs) {
     if (vd.expiry_date) expiring.push({ label: vehicleLabel(vd.vehicle_id), detail: `Car document · ${formatDate(vd.expiry_date)}`, date: vd.expiry_date })
   }
-  const upcoming = expiring
-    .filter((e) => {
-      const days = daysUntil(e.date)
-      return days != null && days <= 60
-    })
-    .sort((a, b) => (daysUntil(a.date) ?? 0) - (daysUntil(b.date) ?? 0))
+  const byDate = expiring
+    .map((e) => ({ ...e, days: daysUntil(e.date) }))
+    .filter((e): e is ExpiringEntry & { days: number } => e.days != null && e.days <= 60)
+    .sort((a, b) => a.days - b.days)
+  const reminders = [
+    { title: 'Coming up', entries: byDate.filter((e) => e.days >= 0) },
+    // Most recently expired first.
+    { title: 'Expired or overdue', entries: byDate.filter((e) => e.days < 0).reverse() },
+  ].filter((group) => group.entries.length > 0)
 
   return (
     <main style={{ padding: '8px 22px 120px' }}>
@@ -150,17 +176,18 @@ export default async function VaultPage() {
         <ScreenHeader title="Vault" />
 
         <div className="space-y-4">
-          {/* COMING UP — anything expiring within 60 days. */}
-          {upcoming.length > 0 && (
+          {/* Anything expiring within 60 days, then anything already past its date. */}
+          {reminders.map((group) => (
             <section
+              key={group.title}
               className="rounded-[20px] border border-cream-300 p-4"
               style={{ background: '#FBF7F0' }}
             >
               <h2 className="pb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-sage-500">
-                Coming up
+                {group.title}
               </h2>
               <ul>
-                {upcoming.map((e, i) => (
+                {group.entries.map((e, i) => (
                   <li
                     key={`${e.detail}-${e.label}-${i}`}
                     className="flex items-center justify-between gap-3 border-b border-cream-300/70 py-2.5 last:border-0 last:pb-0 first:pt-1"
@@ -169,12 +196,12 @@ export default async function VaultPage() {
                       <p className="truncate text-[15px] font-semibold text-terracotta-900">{e.label}</p>
                       <p className="truncate text-xs text-sage-600">{e.detail}</p>
                     </div>
-                    <ExpiryBadge date={e.date} />
+                    <ExpiryBadge date={e.date} pastLabel={e.pastLabel} />
                   </li>
                 ))}
               </ul>
             </section>
-          )}
+          ))}
 
           {/* Section list — each row expands to its items + create form. */}
           <div className="space-y-3">
@@ -190,19 +217,20 @@ export default async function VaultPage() {
                         <p className="truncate font-medium text-sage-900">{d.name}</p>
                         <p className="truncate text-xs text-sage-600">
                           {d.kind}
-                          {d.drive_file_id ? ' · file attached' : ''}
                           {d.tags.length > 0 ? ` · ${d.tags.join(', ')}` : ''}
                         </p>
+                        <Notes text={d.notes} />
+                        <FileLink id={d.drive_file_id} />
                       </div>
-                      <ExpiryBadge date={d.expiry_date} />
+                      <div className="flex shrink-0 items-center gap-3">
+                        <ExpiryBadge date={d.expiry_date} />
+                        <DocumentEditor row={d} />
+                      </div>
                     </li>
                   ))}
                 </ul>
               )}
-              <details className="pt-1">
-                <summary className="cursor-pointer text-sm font-medium text-terracotta-700">Add a document</summary>
-                <div className="pt-3"><DocumentForm /></div>
-              </details>
+              <DocumentEditor />
             </VaultSection>
 
             {/* Emergency contacts. */}
@@ -212,24 +240,43 @@ export default async function VaultPage() {
               ) : (
                 <ul className="space-y-2">
                   {contacts.map((c) => (
-                    <li key={c.id} className="border-b border-cream-300/70 pb-2 last:border-0 last:pb-0">
-                      <p className="font-medium text-sage-900">
-                        {c.name}
-                        {c.is_medical && (
-                          <span className="ml-2 inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">Medical</span>
-                        )}
-                      </p>
-                      <p className="text-xs text-sage-600">
-                        {[c.relationship, c.phone, c.email].filter(Boolean).join(' · ') || '—'}
-                      </p>
+                    <li key={c.id} className="flex items-start justify-between gap-3 border-b border-cream-300/70 pb-2 last:border-0 last:pb-0">
+                      <div className="min-w-0">
+                        <p className="font-medium text-sage-900">
+                          {c.name}
+                          {c.is_medical && (
+                            <span className="ml-2 inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">Medical</span>
+                          )}
+                        </p>
+                        <p className="text-xs text-sage-600">
+                          {c.relationship || (c.phone || c.email ? '' : '—')}
+                        </p>
+                        <div className="flex flex-wrap gap-x-4 text-sm font-semibold text-terracotta-700">
+                          {c.phone && (
+                            <a
+                              href={`tel:${c.phone.replace(/[^\d+*#]/g, '')}`}
+                              className="inline-flex min-h-[44px] items-center underline"
+                            >
+                              {c.phone}
+                            </a>
+                          )}
+                          {c.email && (
+                            <a
+                              href={`mailto:${c.email}`}
+                              className="inline-flex min-h-[44px] items-center break-all underline"
+                            >
+                              {c.email}
+                            </a>
+                          )}
+                        </div>
+                        <Notes text={c.notes} />
+                      </div>
+                      <EmergencyContactEditor row={c} />
                     </li>
                   ))}
                 </ul>
               )}
-              <details className="pt-1">
-                <summary className="cursor-pointer text-sm font-medium text-terracotta-700">Add a contact</summary>
-                <div className="pt-3"><EmergencyContactForm /></div>
-              </details>
+              <EmergencyContactEditor />
             </VaultSection>
 
             {/* Vehicles. */}
@@ -239,27 +286,29 @@ export default async function VaultPage() {
               ) : (
                 <ul className="space-y-2">
                   {vehicles.map((v) => (
-                    <li key={v.id} className="border-b border-cream-300/70 pb-2 last:border-0 last:pb-0">
-                      <p className="font-medium text-sage-900">
-                        {v.label}
-                        {(v.make || v.model || v.year) && (
-                          <span className="text-sage-600"> · {[v.make, v.model, v.year].filter(Boolean).join(' ')}</span>
-                        )}
-                      </p>
-                      <div className="flex flex-wrap gap-2 pt-1 text-xs text-sage-600">
-                        {v.plate && <span>{v.plate}</span>}
-                        {v.insurance_expiry && <span>Insurance: {formatDate(v.insurance_expiry)}</span>}
-                        {v.license_expiry && <span>Licence: {formatDate(v.license_expiry)}</span>}
-                        {v.service_due_date && <span>Service: {formatDate(v.service_due_date)}</span>}
+                    <li key={v.id} className="flex items-start justify-between gap-3 border-b border-cream-300/70 pb-2 last:border-0 last:pb-0">
+                      <div className="min-w-0">
+                        <p className="font-medium text-sage-900">
+                          {v.label}
+                          {(v.make || v.model || v.year) && (
+                            <span className="text-sage-600"> · {[v.make, v.model, v.year].filter(Boolean).join(' ')}</span>
+                          )}
+                        </p>
+                        <div className="flex flex-wrap gap-2 pt-1 text-xs text-sage-600">
+                          {v.plate && <span>{v.plate}</span>}
+                          {v.vin && <span className="break-all">VIN: {v.vin}</span>}
+                          {v.insurance_expiry && <span>Insurance: {formatDate(v.insurance_expiry)}</span>}
+                          {v.license_expiry && <span>Licence: {formatDate(v.license_expiry)}</span>}
+                          {v.service_due_date && <span>Service: {formatDate(v.service_due_date)}</span>}
+                        </div>
+                        <Notes text={v.notes} />
                       </div>
+                      <VehicleEditor row={v} />
                     </li>
                   ))}
                 </ul>
               )}
-              <details className="pt-1">
-                <summary className="cursor-pointer text-sm font-medium text-terracotta-700">Add a vehicle</summary>
-                <div className="pt-3"><VehicleForm /></div>
-              </details>
+              <VehicleEditor />
             </VaultSection>
 
             {/* Car documents. */}
@@ -274,18 +323,18 @@ export default async function VaultPage() {
                         <p className="truncate font-medium text-sage-900">{vehicleLabel(vd.vehicle_id)}</p>
                         <p className="truncate text-xs text-sage-600">
                           {vd.kind}
-                          {vd.drive_file_id ? ' · file attached' : ''}
                         </p>
+                        <FileLink id={vd.drive_file_id} />
                       </div>
-                      <ExpiryBadge date={vd.expiry_date} />
+                      <div className="flex shrink-0 items-center gap-3">
+                        <ExpiryBadge date={vd.expiry_date} />
+                        <VehicleDocEditor row={vd} vehicles={vehicleOptions} />
+                      </div>
                     </li>
                   ))}
                 </ul>
               )}
-              <details className="pt-1">
-                <summary className="cursor-pointer text-sm font-medium text-terracotta-700">Add a car document</summary>
-                <div className="pt-3"><VehicleDocForm vehicles={vehicles.map((v) => ({ id: v.id, label: v.label }))} /></div>
-              </details>
+              <VehicleDocEditor vehicles={vehicleOptions} />
             </VaultSection>
 
             {/* Warranties. */}
@@ -302,18 +351,19 @@ export default async function VaultPage() {
                           {[w.retailer, w.purchase_date ? `bought ${formatDate(w.purchase_date)}` : null]
                             .filter(Boolean)
                             .join(' · ') || '—'}
-                          {w.drive_file_id ? ' · file attached' : ''}
                         </p>
+                        <Notes text={w.notes} />
+                        <FileLink id={w.drive_file_id} />
                       </div>
-                      <ExpiryBadge date={w.expiry_date} />
+                      <div className="flex shrink-0 items-center gap-3">
+                        <ExpiryBadge date={w.expiry_date} />
+                        <WarrantyEditor row={w} />
+                      </div>
                     </li>
                   ))}
                 </ul>
               )}
-              <details className="pt-1">
-                <summary className="cursor-pointer text-sm font-medium text-terracotta-700">Add a warranty</summary>
-                <div className="pt-3"><WarrantyForm /></div>
-              </details>
+              <WarrantyEditor />
             </VaultSection>
 
             {/* Gift ideas — recipient never sees ideas for themselves (RLS). */}
@@ -323,33 +373,33 @@ export default async function VaultPage() {
               ) : (
                 <ul className="space-y-2">
                   {gifts.map((g) => (
-                    <li key={g.id} className="border-b border-cream-300/70 pb-2 last:border-0 last:pb-0">
-                      <p className="font-medium text-sage-900">
-                        {g.url ? (
-                          <a href={g.url} target="_blank" rel="noreferrer" className="underline decoration-sage-300 hover:decoration-terracotta-400">
-                            {g.idea}
-                          </a>
-                        ) : (
-                          g.idea
-                        )}
-                      </p>
-                      <p className="text-xs text-sage-600">
-                        {[
-                          memberLabel(g.for_user_id) ? `for ${memberLabel(g.for_user_id)}` : null,
-                          g.occasion,
-                          g.price_estimate != null ? formatZar(g.price_estimate) : null,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ') || '—'}
-                      </p>
+                    <li key={g.id} className="flex items-start justify-between gap-3 border-b border-cream-300/70 pb-2 last:border-0 last:pb-0">
+                      <div className="min-w-0">
+                        <p className="font-medium text-sage-900">
+                          {g.url ? (
+                            <a href={g.url} target="_blank" rel="noreferrer" className="underline decoration-sage-300 hover:decoration-terracotta-400">
+                              {g.idea}
+                            </a>
+                          ) : (
+                            g.idea
+                          )}
+                        </p>
+                        <p className="text-xs text-sage-600">
+                          {[
+                            memberLabel(g.for_user_id) ? `for ${memberLabel(g.for_user_id)}` : null,
+                            g.occasion,
+                            g.price_estimate != null ? formatZar(g.price_estimate) : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ') || '—'}
+                        </p>
+                      </div>
+                      <GiftIdeaEditor row={g} members={members} />
                     </li>
                   ))}
                 </ul>
               )}
-              <details className="pt-1">
-                <summary className="cursor-pointer text-sm font-medium text-terracotta-700">Add a gift idea</summary>
-                <div className="pt-3"><GiftIdeaForm members={members} /></div>
-              </details>
+              <GiftIdeaEditor members={members} />
             </VaultSection>
           </div>
         </div>

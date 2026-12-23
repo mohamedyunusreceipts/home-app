@@ -1,4 +1,5 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ScreenHeader } from '@/components/shell/screen-header'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
 import { FoodTabs } from '@/components/food/tabs'
@@ -20,11 +21,9 @@ export default async function PantryPage() {
     .returns<PantryItemRow[]>()
 
   return (
-    <main className="min-h-screen p-8">
-      <div className="mx-auto max-w-2xl space-y-6">
-        <header className="space-y-1">
-          <h1 className="font-serif text-3xl text-terracotta-700">Pantry</h1>
-        </header>
+    <main className="min-h-screen px-4 pt-2 pb-[120px]">
+      <div className="mx-auto max-w-2xl space-y-5">
+        <ScreenHeader title="Pantry" backHref="/food" backLabel="Back to Food" />
 
         <FoodTabs active="/food/pantry" />
 

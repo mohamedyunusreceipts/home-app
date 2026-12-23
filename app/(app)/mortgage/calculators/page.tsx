@@ -1,97 +1,40 @@
-import Link from 'next/link'
-import { Button } from '@/components/ui/button'
+import { redirect } from 'next/navigation'
+import { ScreenHeader } from '@/components/shell/screen-header'
+import { Page } from '@/components/money/blocks'
+import { Calculators } from '@/components/mortgage/calculators'
+import { WhatIf } from '@/components/mortgage/what-if'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
-import { availableRedraw } from '@/lib/mortgage/engine'
-import { Calculators, type CalculatorDefaults } from '@/components/mortgage/calculators'
-import {
-  toBondConfig,
-  toMonthlyStatement,
-  type MortgageRow,
-  type StatementRow,
-} from '@/components/mortgage/map'
+import { addMonths } from '@/lib/mortgage/ledger'
+import { loadHouseholdFinance } from '@/lib/household-finance'
 
 export default async function MortgageCalculatorsPage() {
-  const { householdId } = await requireHousehold()
-  const supabase = await createClient()
-
-  const { data: mortgage } = await supabase
-    .from('mortgages')
-    .select(
-      'id, household_id, lender, account_ref, original_principal, start_date, term_months, contractual_instalment, current_annual_rate, rate_is_prime_linked, prime_delta',
-    )
-    .eq('household_id', householdId)
-    .maybeSingle<MortgageRow>()
-
-  let defaults: CalculatorDefaults = {
-    principal: 0,
-    annualRate: 0,
-    termMonths: 240,
-    instalment: 0,
-    currentBalance: 0,
-    availableRedraw: null,
-  }
-
-  if (mortgage) {
-    const { data: statementRows } = await supabase
-      .from('mortgage_statements')
-      .select(
-        'id, household_id, mortgage_id, statement_month, closing_balance, interest_charged, annual_rate, total_paid, note',
-      )
-      .eq('mortgage_id', mortgage.id)
-      .order('statement_month', { ascending: true })
-      .returns<StatementRow[]>()
-
-    const rows = statementRows ?? []
-    const config = toBondConfig(mortgage)
-    const latest = rows[rows.length - 1] ?? null
-
-    let redraw: number | null = null
-    if (latest) {
-      try {
-        redraw = availableRedraw(
-          config,
-          rows.map(toMonthlyStatement),
-          latest.statement_month,
-        )
-      } catch {
-        redraw = null
-      }
-    }
-
-    defaults = {
-      principal: config.originalPrincipal,
-      annualRate: config.currentAnnualRate,
-      termMonths: config.termMonths,
-      instalment: config.contractualInstalment,
-      currentBalance: latest?.closing_balance ?? config.originalPrincipal,
-      availableRedraw: redraw,
-    }
-  }
+  const { user, householdId } = await requireHousehold()
+  const f = await loadHouseholdFinance(await createClient(), householdId, user.id)
+  if (!f.bond) redirect('/mortgage/setup')
+  const { now, started } = f.bond.summary
+  const from = started ? addMonths(now.month, 1) : f.bond.startDate
 
   return (
-    <main className="min-h-screen p-8 pb-[120px]">
-      <div className="mx-auto max-w-4xl space-y-6">
-        <header className="flex items-center justify-between">
-          <h1 className="font-serif text-3xl text-terracotta-700">Calculators</h1>
-          <Link href="/mortgage">
-            <Button variant="outline">Back</Button>
-          </Link>
-        </header>
-
-        {!mortgage && (
-          <p className="text-sage-600">
-            These calculators work standalone — but if you set up your bond first,
-            they&apos;ll come pre-filled with your figures.{' '}
-            <Link href="/mortgage/setup" className="text-terracotta-700 underline">
-              Set up your bond
-            </Link>
-            .
-          </p>
-        )}
-
-        <Calculators defaults={defaults} />
-      </div>
-    </main>
+    <Page>
+      <ScreenHeader title="What if?" backHref="/mortgage" backLabel="Back to Bond" />
+      <WhatIf input={f.bond.input} from={from} today={f.today} />
+      <details className="pt-2">
+        <summary className="min-h-[44px] cursor-pointer px-1 py-2 text-[15px] font-semibold text-sage-600">
+          Other calculators
+        </summary>
+        <div className="mt-2">
+          <Calculators
+            defaults={{
+              principal: f.bond.principal,
+              annualRate: now.rate,
+              termMonths: f.bond.termMonths,
+              instalment: Math.round((f.bond.ledger[now.index]?.instalment ?? now.instalment) * 100) / 100,
+              currentBalance: Math.round(now.closing * 100) / 100,
+            }}
+          />
+        </div>
+      </details>
+    </Page>
   )
 }

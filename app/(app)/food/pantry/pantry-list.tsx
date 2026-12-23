@@ -3,32 +3,80 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
+import { inputCls } from '@/components/money/ui'
+import { EditSheet } from '@/components/home/action-sheets'
 import { formatQty, formatDate, expiryLabel, daysUntil } from '@/components/food/format'
 import type { PantryItemRow } from '@/components/food/types'
-import { addPantryItemAction, removePantryItemAction } from './actions'
+import { addPantryItemAction, removePantryItemAction, updatePantryItemAction } from './actions'
 
-const inputClass =
-  'w-full rounded-md border border-sage-300 bg-cream-50 px-3 py-2 text-sage-900 placeholder:text-sage-400 focus:border-terracotta-400 focus:outline-none focus:ring-2 focus:ring-terracotta-200 disabled:opacity-50'
+/** Name on its own line on phones; amount, unit and expiry share the next ones. */
+function PantryFields({ item, disabled }: { item?: PantryItemRow; disabled?: boolean }) {
+  return (
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_90px_90px_170px]">
+      <input
+        type="text"
+        name="name"
+        required
+        maxLength={120}
+        aria-label="Item"
+        placeholder="Item"
+        defaultValue={item?.name}
+        className={`${inputCls} col-span-2 sm:col-span-1`}
+        disabled={disabled}
+      />
+      <input
+        type="number"
+        name="qty"
+        inputMode="decimal"
+        step="0.001"
+        min="0"
+        aria-label="Amount"
+        placeholder="Amount"
+        defaultValue={item?.qty ?? ''}
+        className={inputCls}
+        disabled={disabled}
+      />
+      <input
+        type="text"
+        name="unit"
+        maxLength={20}
+        aria-label="Unit"
+        placeholder="Unit"
+        defaultValue={item?.unit ?? ''}
+        className={inputCls}
+        disabled={disabled}
+      />
+      <label className="col-span-2 flex items-center gap-2 text-sm text-[#8a7163] sm:col-span-1">
+        <span className="shrink-0">Expires</span>
+        <input
+          type="date"
+          name="expires_on"
+          defaultValue={item?.expires_on ?? ''}
+          className={inputCls}
+          disabled={disabled}
+        />
+      </label>
+    </div>
+  )
+}
 
 export function PantryList({ items }: { items: PantryItemRow[] }) {
   const router = useRouter()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  async function add(formData: FormData) {
+  async function add(form: HTMLFormElement) {
     setPending(true)
     setError(null)
-    const result = await addPantryItemAction(formData)
+    const result = await addPantryItemAction(new FormData(form)).catch(() => ({
+      error: 'That didn’t save. Check your connection.',
+    }))
     setPending(false)
     if ('error' in result) {
       setError(result.error)
       return
     }
-    router.refresh()
-  }
-
-  async function remove(id: string) {
-    await removePantryItemAction(id)
+    form.reset()
     router.refresh()
   }
 
@@ -39,40 +87,48 @@ export function PantryList({ items }: { items: PantryItemRow[] }) {
       ) : (
         <ul className="divide-y divide-sage-100">
           {items.map((item) => {
-            const days = item.expires_on ? daysUntil(item.expires_on) : Number.POSITIVE_INFINITY
-            const soon = Number.isFinite(days) && days <= 3
+            const soon = item.expires_on != null && daysUntil(item.expires_on) <= 3
             return (
-              <li key={item.id} className="flex items-center gap-3 py-2">
-                <span className="flex-1 text-sage-900">
+              <li key={item.id} className="flex min-h-[48px] items-center gap-2">
+                <div className="min-w-0 flex-1 text-base break-words text-sage-900">
                   {item.name}
                   {formatQty(item.qty, item.unit) && (
                     <span className="text-sage-500"> · {formatQty(item.qty, item.unit)}</span>
                   )}
-                </span>
-                {item.expires_on && (
-                  <span
-                    className={soon ? 'text-xs font-medium text-terracotta-700' : 'text-xs text-sage-500'}
-                    title={formatDate(item.expires_on)}
-                  >
-                    {expiryLabel(item.expires_on)}
-                  </span>
-                )}
-                <Button type="button" variant="ghost" size="xs" onClick={() => remove(item.id)}>
-                  Remove
-                </Button>
+                  {item.expires_on && (
+                    <span
+                      className={`block text-xs ${soon ? 'font-medium text-terracotta-700' : 'text-sage-500'}`}
+                      title={formatDate(item.expires_on)}
+                    >
+                      {expiryLabel(item.expires_on)}
+                    </span>
+                  )}
+                </div>
+                <EditSheet
+                  itemName={item.name}
+                  title="Edit pantry item"
+                  action={updatePantryItemAction.bind(null, item.id)}
+                  onDelete={removePantryItemAction.bind(null, item.id)}
+                  deleteLabel="Remove from pantry"
+                >
+                  <PantryFields item={item} />
+                </EditSheet>
               </li>
             )
           })}
         </ul>
       )}
 
-      <form action={add} className="grid grid-cols-[1fr_70px_70px_140px_auto] gap-2 pt-2">
-        <input type="text" name="name" required placeholder="Item" className={inputClass} disabled={pending} />
-        <input type="number" name="qty" step="0.001" min="0" placeholder="Qty" className={inputClass} disabled={pending} />
-        <input type="text" name="unit" placeholder="Unit" className={inputClass} disabled={pending} />
-        <input type="date" name="expires_on" aria-label="Expires on" className={inputClass} disabled={pending} />
-        <Button type="submit" disabled={pending}>
-          Add
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          add(e.currentTarget)
+        }}
+        className="space-y-2 pt-2"
+      >
+        <PantryFields disabled={pending} />
+        <Button type="submit" disabled={pending} className="h-11 w-full">
+          {pending ? 'Saving…' : 'Add to pantry'}
         </Button>
       </form>
 

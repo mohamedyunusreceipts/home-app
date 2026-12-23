@@ -10,12 +10,16 @@
  *
  * ── Date handling ────────────────────────────────────────────────────────────
  * All-day events use DATE values (VALUE=DATE, e.g. 20260626) per RFC 5545; the
- * DTEND of an all-day event is the day AFTER the last day (exclusive). For
- * all-day rows the view already sets "end" to the exclusive end, so we emit it
- * as-is. Timed events use UTC date-times (e.g. 20260626T143000Z). The app's
+ * DTEND of an all-day event is the day AFTER the last day (exclusive). The view
+ * emits an exclusive "end" for multi-day rows and end = start for single-day ones,
+ * so DTEND is never earlier than the day after DTSTART. The dates are read in the
+ * app's timezone: manual all-day events are anchored to midnight SAST, which is
+ * still the previous day in UTC. Timed events use UTC date-times (e.g. 20260626T143000Z). The app's
  * locale is Africa/Johannesburg (no DST), but emitting UTC keeps the feed
  * unambiguous for any consuming calendar.
  */
+
+import { todayKey } from '@/lib/today'
 
 /** A normalised calendar row, matching the v_calendar_all view shape. */
 export interface CalendarRow {
@@ -74,9 +78,11 @@ function formatUtcStamp(d: Date): string {
   )
 }
 
-/** Format a Date as an all-day DATE value: YYYYMMDD (in UTC). */
+const DAY_MS = 86_400_000
+
+/** Format a Date as an all-day DATE value: YYYYMMDD (in the app's timezone). */
 function formatDateValue(d: Date): string {
-  return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}`
+  return todayKey(d).replace(/-/g, '')
 }
 
 /**
@@ -154,10 +160,14 @@ export function buildICalendar(
     lines.push(`DTSTAMP:${dtstamp}`)
 
     if (row.all_day) {
-      lines.push(`DTSTART;VALUE=DATE:${formatDateValue(start)}`)
-      if (endValid) {
-        lines.push(`DTEND;VALUE=DATE:${formatDateValue(end)}`)
-      }
+      const startDate = formatDateValue(start)
+      const endDate = endValid ? formatDateValue(end) : startDate
+      lines.push(`DTSTART;VALUE=DATE:${startDate}`)
+      lines.push(
+        `DTEND;VALUE=DATE:${
+          endDate > startDate ? endDate : formatDateValue(new Date(start.getTime() + DAY_MS))
+        }`,
+      )
     } else {
       lines.push(`DTSTART:${formatUtcStamp(start)}`)
       if (endValid) {

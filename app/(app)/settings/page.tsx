@@ -2,7 +2,7 @@ import { headers } from 'next/headers'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
 import { ScreenHeader } from '@/components/shell/screen-header'
-import { PushToggle } from '@/components/shell/push-toggle'
+import { NotificationsCard } from './notifications-card'
 import { HouseholdCard } from './household-card'
 import { DriveCard } from './drive-card'
 import { LeaveHousehold } from './leave-household'
@@ -18,7 +18,7 @@ export default async function SettingsPage() {
   const { user, householdId } = await requireHousehold()
   const supabase = await createClient()
 
-  const [{ data: household }, { data: members }, { data: existingInvite }] = await Promise.all([
+  const [{ data: household }, { data: members }, { data: existingInvite }, prefs, devices, mba] = await Promise.all([
     supabase.from('households').select('name, drive_root_folder_id').eq('id', householdId).single(),
     supabase
       .from('household_members')
@@ -32,6 +32,13 @@ export default async function SettingsPage() {
       .is('used_at', null)
       .gt('expires_at', new Date().toISOString())
       .maybeSingle(),
+    supabase.from('notification_prefs').select('salaah, mba, money, partner').eq('user_id', user.id).maybeSingle(),
+    supabase
+      .from('push_subscriptions')
+      .select('id, device_label, last_success_at, last_received_at, last_error')
+      .eq('user_id', user.id)
+      .order('created_at'),
+    supabase.from('mba_courses').select('id', { count: 'exact', head: true }).eq('user_id', user.id),
   ])
 
   // Order with the signed-in user first so their avatar reads as the leading
@@ -68,21 +75,22 @@ export default async function SettingsPage() {
           canInvite={!hasPartner}
         />
 
-        <LeaveHousehold />
-
-        {/* Settings group: white card, rows divided by #F2EBDF. */}
-        <section className="overflow-hidden rounded-[20px] border border-[#E8DFCE] bg-[#FFFDF9]">
-          <div className="flex items-center justify-between gap-3 px-[18px] py-4">
-            <span className="min-w-0 text-sm font-semibold text-[#3F2118]">Push notifications</span>
-            {/* Extend the 52x30 switch's tap target to >=44px tall without shifting
-                its visual position (the negative margin absorbs the padding). */}
-            <span className="-my-[7px] inline-flex shrink-0 items-center py-[7px]">
-              <PushToggle />
-            </span>
-          </div>
-          <SettingRow label="Reminders & nudges" />
-          <SettingRow label="Help & feedback" />
-        </section>
+        <NotificationsCard
+          prefs={{
+            salaah: prefs.data?.salaah ?? true,
+            mba: prefs.data?.mba ?? true,
+            money: prefs.data?.money ?? true,
+            partner: prefs.data?.partner ?? true,
+          }}
+          devices={(devices.data ?? []).map((d) => ({
+            id: d.id,
+            label: d.device_label ?? 'Device',
+            received: when(d.last_received_at),
+            sent: when(d.last_success_at),
+            problem: d.last_error,
+          }))}
+          showMba={(mba.count ?? 0) > 0}
+        />
 
         <DriveCard connected={driveConnected} isOwner={isOwner} />
 
@@ -94,35 +102,21 @@ export default async function SettingsPage() {
             Sign out
           </button>
         </form>
+
+        <LeaveHousehold />
       </div>
     </main>
   )
 }
 
-/**
- * A divided placeholder row in the Settings group: label + chevron. The top
- * border (#F2EBDF) supplies the divider between rows.
- */
-function SettingRow({ label }: { label: string }) {
-  return (
-    <button
-      type="button"
-      className="flex w-full items-center justify-between border-t border-[#F2EBDF] px-[18px] py-4 text-left transition-colors hover:bg-[#FAF6EF]"
-    >
-      <span className="text-sm font-semibold text-[#3F2118]">{label}</span>
-      <svg
-        width="20"
-        height="20"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="#C8B79C"
-        strokeWidth="1.9"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M9 18l6-6-6-6" />
-      </svg>
-    </button>
-  )
+/** "23 Dec, 14:05" in South African time, or null. */
+function when(iso: string | null): string | null {
+  if (!iso) return null
+  return new Intl.DateTimeFormat('en-ZA', {
+    timeZone: 'Africa/Johannesburg',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(iso))
 }

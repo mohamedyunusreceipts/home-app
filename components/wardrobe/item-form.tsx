@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { PhotoField } from './photo-field'
-import { saveItemAction, type ActionResult } from '@/app/(app)/wardrobe/actions'
+import { useAction } from '@/components/calendar/action-ui'
+import { saveItemAction } from '@/app/(app)/wardrobe/actions'
 import { WARDROBE_CATEGORIES } from './types'
 import { CATEGORY_LABELS } from './format'
 
@@ -30,8 +31,8 @@ export function ItemForm({
   defaults: ItemDefaults
   ownerUserId: string
 }) {
-  const [error, setError] = useState<string | null>(null)
-  const [pending, setPending] = useState(false)
+  const { error, pending, run } = useAction()
+  const [uploading, setUploading] = useState(false)
   const [category, setCategory] = useState(defaults.category || 'top')
   // Spec §9.6: underwear defaults to private. For a brand-new underwear item the
   // share box starts unticked; otherwise honour the stored value.
@@ -45,19 +46,16 @@ export function ItemForm({
     if (!defaults.id) setShare(next !== 'underwear')
   }
 
-  async function handleSubmit(formData: FormData) {
-    setPending(true)
-    setError(null)
-    const result: ActionResult = await saveItemAction(formData)
-    if (result && 'error' in result) {
-      setError(result.error)
-      setPending(false)
-    }
-    // On success the action redirects.
+  // onSubmit rather than `action={…}`: React resets those forms, which would wipe
+  // what was typed whenever saving fails. On success the action redirects.
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const formData = new FormData(e.currentTarget)
+    run(() => saveItemAction(formData))
   }
 
   return (
-    <form action={handleSubmit} className="space-y-4">
+    <form onSubmit={handleSubmit} className="space-y-4">
       {defaults.id && <input type="hidden" name="id" value={defaults.id} />}
 
       <div className="space-y-2">
@@ -174,6 +172,7 @@ export function ItemForm({
         ownerUserId={ownerUserId}
         initialDriveFileId={defaults.photoDriveFileId}
         disabled={pending}
+        onUploadingChange={setUploading}
       />
 
       <label className="flex items-center gap-2 rounded-md border border-sage-200 p-3 text-sm font-medium text-sage-800">
@@ -199,8 +198,8 @@ export function ItemForm({
         </p>
       )}
 
-      <Button type="submit" disabled={pending} className="w-full">
-        {pending ? 'Saving…' : 'Save item'}
+      <Button type="submit" disabled={pending || uploading} className="w-full">
+        {uploading ? 'Uploading photo…' : pending ? 'Saving…' : 'Save item'}
       </Button>
     </form>
   )

@@ -1,10 +1,10 @@
 'use client'
 
-import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { TRIP_STATUSES, TRIP_STATUS_LABELS, type TripRow } from '@/components/travel/map'
 import { upsertTripAction } from '@/app/(app)/travel/actions'
+import { useAction } from '@/components/calendar/action-ui'
 
 const inputClass =
   'w-full rounded-md border border-sage-300 bg-cream-50 px-3 py-2 text-sage-900 placeholder:text-sage-400 focus:border-terracotta-400 focus:outline-none focus:ring-2 focus:ring-terracotta-200 disabled:opacity-50'
@@ -16,24 +16,21 @@ const inputClass =
  */
 export function TripForm({ trip }: { trip?: TripRow }) {
   const router = useRouter()
-  const [error, setError] = useState<string | null>(null)
-  const [pending, setPending] = useState(false)
+  const { error, pending, run } = useAction()
 
-  async function handleSubmit(formData: FormData) {
-    setPending(true)
-    setError(null)
-    const result = await upsertTripAction(formData)
-    setPending(false)
-    if ('error' in result) {
-      setError(result.error)
-      return
-    }
-    router.push(`/travel/${result.tripId}`)
-    router.refresh()
+  // onSubmit rather than `action={…}`: React resets those forms, which would wipe
+  // what was typed whenever saving fails.
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const formData = new FormData(e.currentTarget)
+    run(
+      () => upsertTripAction(formData),
+      (result) => router.push(`/travel/${result.tripId}`),
+    )
   }
 
   return (
-    <form action={handleSubmit} className="space-y-4">
+    <form onSubmit={handleSubmit} className="space-y-4">
       {trip && <input type="hidden" name="id" value={trip.id} />}
 
       <div className="space-y-2">

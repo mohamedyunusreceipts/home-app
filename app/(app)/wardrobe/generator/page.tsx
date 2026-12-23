@@ -1,4 +1,5 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ScreenHeader } from '@/components/shell/screen-header'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
 import { WardrobeTabs } from '@/components/wardrobe/tabs'
@@ -24,10 +25,12 @@ export default async function GeneratorPage() {
   const aiItemLabels = display.map((d) => d.label)
 
   return (
-    <main className="min-h-screen p-8 pb-28">
+    <main className="min-h-screen px-[22px] pt-2 pb-[120px]">
       <div className="mx-auto max-w-3xl space-y-6">
-        <h1 className="font-serif text-3xl text-terracotta-700">Outfit generator</h1>
-        <WardrobeTabs active="/wardrobe/generator" />
+        <div>
+          <ScreenHeader title="Outfits" backHref="/wardrobe" backLabel="Back to Wardrobe" />
+          <WardrobeTabs active="/wardrobe/generator" />
+        </div>
 
         <Card>
           <CardHeader>

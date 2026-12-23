@@ -101,3 +101,21 @@ export type TripOutfitRow = {
   day: string
   wardrobe_item_ids: string[]
 }
+
+/** The wardrobe columns the outfit planner needs to name an item. */
+export type TripWardrobeRow = {
+  id: string
+  owner_user_id: string
+  category: string
+  color: string | null
+  brand: string | null
+  deleted_at: string | null
+}
+
+/** "Navy top · Zara" */
+export function wardrobeItemName(
+  item: Pick<TripWardrobeRow, 'category' | 'color' | 'brand'>,
+): string {
+  const name = [item.color, item.category].filter(Boolean).join(' ')
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)}${item.brand ? ` · ${item.brand}` : ''}`
+}

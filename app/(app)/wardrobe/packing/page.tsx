@@ -1,4 +1,5 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ScreenHeader } from '@/components/shell/screen-header'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
 import { WardrobeTabs } from '@/components/wardrobe/tabs'
@@ -20,18 +21,13 @@ export default async function PackingOutfitsPage() {
 
   const display = (items ?? []).map(toDisplayItem)
 
-  // Cross-module exclusion (spec §9.6): items already in an active trip's packing
-  // list should be excluded so you don't plan an outfit around something already
-  // packed. The Travel module owns packing_items; until it is wired up here, the
-  // exclude list is empty. The generator accepts the id list, so the integration
-  // is a one-line change once Travel exists.
-  const packedItemIds: string[] = []
-
   return (
-    <main className="min-h-screen p-8 pb-28">
+    <main className="min-h-screen px-[22px] pt-2 pb-[120px]">
       <div className="mx-auto max-w-3xl space-y-6">
-        <h1 className="font-serif text-3xl text-terracotta-700">Packing outfits</h1>
-        <WardrobeTabs active="/wardrobe/packing" />
+        <div>
+          <ScreenHeader title="Packing outfits" backHref="/wardrobe" backLabel="Back to Wardrobe" />
+          <WardrobeTabs active="/wardrobe/packing" />
+        </div>
 
         <Card>
           <CardHeader>
@@ -41,11 +37,11 @@ export default async function PackingOutfitsPage() {
           </CardHeader>
           <CardContent className="space-y-3">
             <p className="text-sm text-sage-600">
-              Generate outfits for a trip. Items in the wash are skipped, and once
-              the Travel module is linked, anything already on an active trip&rsquo;s
-              packing list is excluded too.
+              Put together outfits to take with you. Items in the wash are skipped.
+              To plan what to wear on each day of a trip, open the trip in Travel and
+              use its Outfits tab.
             </p>
-            <GeneratorClient items={display} excludeIds={packedItemIds} packingMode />
+            <GeneratorClient items={display} packingMode />
           </CardContent>
         </Card>
       </div>
