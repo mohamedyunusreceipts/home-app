@@ -17,6 +17,8 @@ export type TimelineProps = {
   items: FeedItem[]
   /** Notification bell, shown beside the menu button. */
   bell: ReactNode
+  /** Anything that should be seen before the day's plan. */
+  notice?: ReactNode
 }
 
 const OFFLINE = 'That didn’t save. Check your connection.'
@@ -99,7 +101,7 @@ function Dot({ kind }: { kind: FeedItem['dot'] }) {
   )
 }
 
-export function TodayTimeline({ householdName, dateLabel, avatars, items, bell }: TimelineProps) {
+export function TodayTimeline({ householdName, dateLabel, avatars, items, bell, notice }: TimelineProps) {
   const { showToast, openMore } = useShell()
   const router = useRouter()
   const [, startTransition] = useTransition()
@@ -189,6 +191,8 @@ export function TodayTimeline({ householdName, dateLabel, avatars, items, bell }
             )}
           </p>
         </div>
+
+        {notice}
 
         {/* Timeline */}
         {items.length === 0 ? (

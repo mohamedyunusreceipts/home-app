@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { formatZarRounded } from '@/components/money/format'
 import { TodayTimeline } from '@/components/dashboard/today-timeline'
 import { HeaderBell } from '@/components/shell/header-bell'
+import { RemindersNotice } from '@/components/dashboard/reminders-notice'
 import type { RecurringTable } from '@/components/home/map'
 import {
   autoPaysToday,
@@ -64,7 +65,7 @@ function initialOf(member: MemberRow): string {
  * meals, bills/subscriptions, calendar events, chores, cleaning and maintenance.
  */
 export default async function DashboardPage() {
-  const { householdId } = await requireHousehold()
+  const { user, householdId } = await requireHousehold()
   const supabase = await createClient()
 
   const today = todayIsoJhb()
@@ -301,6 +302,7 @@ export default async function DashboardPage() {
       avatars={avatars}
       items={items}
       bell={<HeaderBell />}
+      notice={<RemindersNotice userId={user.id} householdId={householdId} />}
     />
   )
 }
