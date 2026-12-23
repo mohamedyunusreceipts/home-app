@@ -13,11 +13,11 @@ export default async function JoiningLessonPage() {
   return (
     <main className="min-h-screen px-[22px] pt-2 pb-[120px]">
       <div className="mx-auto max-w-2xl">
-        <ScreenHeader title="Joining words" />
+        <ScreenHeader title="Joining words" backHref="/quran" backLabel="Back to Qur’an" />
 
         <section className="mb-3 rounded-[20px] bg-[#C77B5C] p-[18px] text-cream-50">
-          <p className="text-[11px] font-semibold tracking-[0.07em] text-cream-50/85 uppercase">
-            Level 3 · Waṣl
+          <p className="text-[14px] font-semibold text-cream-50/85">
+            Joining chart
           </p>
           <p className="mt-1.5 text-[14px] leading-relaxed text-cream-50/95">
             When letters sit together they join up and change shape to form a word. Each

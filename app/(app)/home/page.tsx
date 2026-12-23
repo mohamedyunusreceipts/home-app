@@ -21,7 +21,6 @@ type ChoreRowLite = {
   id: string
   name: string
   next_due: string | null
-  last_done_at: string | null
   assignee_user_id: string | null
 }
 
@@ -62,22 +61,31 @@ export default async function HousePage() {
 
   const today = todayIsoJhb()
 
-  const [{ data: memberRows }, { data: choreRows }, { data: maintRows }] = await Promise.all([
+  // Chores and cleaning tasks due today or overdue (next_due ≤ today).
+  const dueRows = (table: 'chores' | 'cleaning_tasks') =>
     supabase
-      .from('household_members')
-      .select('user_id, role, profiles ( display_name, email )')
-      .eq('household_id', householdId)
-      .returns<MemberRow[]>(),
-    // Chores due today or overdue (next_due ≤ today).
-    supabase
-      .from('chores')
-      .select('id, name, next_due, last_done_at, assignee_user_id')
+      .from(table)
+      .select('id, name, next_due, assignee_user_id')
       .eq('household_id', householdId)
       .is('deleted_at', null)
       .not('next_due', 'is', null)
       .lte('next_due', today)
       .order('next_due', { ascending: true })
-      .returns<ChoreRowLite[]>(),
+      .returns<ChoreRowLite[]>()
+
+  const [
+    { data: memberRows },
+    { data: choreRows },
+    { data: cleaningRows },
+    { data: maintRows },
+  ] = await Promise.all([
+    supabase
+      .from('household_members')
+      .select('user_id, role, profiles ( display_name, email )')
+      .eq('household_id', householdId)
+      .returns<MemberRow[]>(),
+    dueRows('chores'),
+    dueRows('cleaning_tasks'),
     // Nearest upcoming maintenance reminder.
     supabase
       .from('maintenance_reminders')
@@ -96,18 +104,21 @@ export default async function HousePage() {
     memberById[m.user_id] = { initial: initialOf(m), role: m.role }
   }
 
-  // Chores due today/overdue, excluding any already ticked off today.
-  const chores: ChoreToday[] = (choreRows ?? [])
-    .filter((c) => !(c.last_done_at != null && todayIsoJhb(new Date(c.last_done_at)) === today))
-    .map((c) => {
-      const member = c.assignee_user_id ? memberById[c.assignee_user_id] : undefined
-      return {
-        id: c.id,
-        name: c.name,
-        initial: member?.initial ?? null,
-        role: member?.role ?? null,
-      }
-    })
+  // Ticking one off always moves next_due past today, so these are all still to do.
+  const chores: ChoreToday[] = [
+    ...(choreRows ?? []).map((c) => ({ ...c, table: 'chores' as const })),
+    ...(cleaningRows ?? []).map((c) => ({ ...c, table: 'cleaning_tasks' as const })),
+  ].map((c) => {
+    const member = c.assignee_user_id ? memberById[c.assignee_user_id] : undefined
+    return {
+      id: c.id,
+      table: c.table,
+      due: c.next_due,
+      name: c.name,
+      initial: member?.initial ?? null,
+      role: member?.role ?? null,
+    }
+  })
 
   const maint = maintRows?.[0]
   const upkeep: UpkeepItem | null = maint
@@ -120,9 +131,9 @@ export default async function HousePage() {
 
       <ChoresToday chores={chores} upkeep={upkeep} />
 
-      {/* Links to the other House sections. */}
+      {/* Links to the House sections. */}
       <nav className="mt-8 flex flex-wrap gap-2">
-        {HOME_SECTIONS.filter((s) => s.href !== '/home').map((s) => (
+        {HOME_SECTIONS.map((s) => (
           <Link
             key={s.href}
             href={s.href}

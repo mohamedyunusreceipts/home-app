@@ -1,289 +1,154 @@
+import { ScreenHeader } from '@/components/shell/screen-header'
 import Link from 'next/link'
+import { Banner, LinkRow, Page, Panel, Tile } from '@/components/money/blocks'
+import { computeOutstanding } from '@/components/money/settlement'
+import { budgetProgress, effectiveBudgets } from '@/components/money/budget'
+import { formatZarRounded as zar } from '@/components/money/format'
+import type { BudgetRow } from '@/components/money/map'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
-import { SettleUpButton } from '@/components/money/settle-up-button'
-import { ScreenHeader } from '@/components/shell/screen-header'
-import { formatZar, formatZarRounded, currentMonthKey } from '@/components/money/format'
-import { budgetProgress } from '@/components/money/budget'
-import { computeWhoOwesWho } from '@/components/money/balance'
-import { resolveMembers, displayName } from '@/components/money/members'
-import { nextOccurrence } from '@/lib/rrule'
-import type {
-  ExpenseRow,
-  ExpenseSplitRow,
-  BillRow,
-  SubscriptionRow,
-  BudgetRow,
-} from '@/components/money/map'
-
-/** Drill-in rows linking to the existing /money/* sub-routes. */
-const DRILL_INS = [
-  { href: '/money/expenses', label: 'Split expenses' },
-  { href: '/money/bills', label: 'Bills & subscriptions' },
-  { href: '/money/savings', label: 'Savings goals' },
-  { href: '/money/who-owes-who', label: 'Who owes who' },
-  { href: '/money/budget', label: 'Monthly budget' },
-]
-
-function Chevron() {
-  return (
-    <svg
-      width="20"
-      height="20"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="#C8B79C"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M9 18l6-6-6-6" />
-    </svg>
-  )
-}
+import { nextDebitDate } from '@/lib/finance'
+import { addMonths } from '@/lib/mortgage/ledger'
+import { dateLabel, defaultMonth, loadHouseholdFinance, monthLabel, planForMonth } from '@/lib/household-finance'
 
 export default async function MoneyPage() {
   const { user, householdId } = await requireHousehold()
   const supabase = await createClient()
-  const month = currentMonthKey()
-  const monthStart = `${month}-01`
+  const f = await loadHouseholdFinance(supabase, householdId, user.id)
+  const thisMonth = addMonths(f.today, 0)
 
-  const [
-    { data: expenseRows },
-    { data: splitRows },
-    { data: budgetRows },
-    { data: billRows },
-    { data: subRows },
-    members,
-  ] = await Promise.all([
-    supabase
-      .from('expenses')
-      .select('id, household_id, date, amount, category, paid_by_user_id, split_type, description, receipt_drive_file_id, created_at')
-      .eq('household_id', householdId)
-      .is('deleted_at', null)
-      .returns<ExpenseRow[]>(),
-    supabase
-      .from('expense_splits')
-      .select('id, household_id, expense_id, user_id, share_amount')
-      .eq('household_id', householdId)
-      .returns<ExpenseSplitRow[]>(),
+  const [expenses, splits, settlements, budgets, bills, subs] = await Promise.all([
+    supabase.from('expenses').select('id, date, amount, category, paid_by_user_id').eq('household_id', householdId).is('deleted_at', null),
+    supabase.from('expense_splits').select('expense_id, user_id, share_amount').eq('household_id', householdId),
+    supabase.from('settlements').select('from_user_id, to_user_id, amount').eq('household_id', householdId),
     supabase
       .from('budgets')
       .select('id, household_id, month, category, limit_amount')
       .eq('household_id', householdId)
-      .eq('month', monthStart)
+      .lte('month', thisMonth)
       .is('deleted_at', null)
       .returns<BudgetRow[]>(),
-    supabase
-      .from('bills')
-      .select('id, household_id, name, amount, recurrence_rrule, next_due, category, auto_pay')
-      .eq('household_id', householdId)
-      .is('deleted_at', null)
-      .returns<BillRow[]>(),
-    supabase
-      .from('subscriptions')
-      .select('id, household_id, name, amount, recurrence_rrule, next_charge, category, cancel_url')
-      .eq('household_id', householdId)
-      .is('deleted_at', null)
-      .returns<SubscriptionRow[]>(),
-    resolveMembers(supabase, householdId),
+    supabase.from('bills').select('id', { count: 'exact', head: true }).eq('household_id', householdId).is('deleted_at', null),
+    supabase.from('subscriptions').select('id', { count: 'exact', head: true }).eq('household_id', householdId).is('deleted_at', null),
   ])
+  const failed = [expenses, splits, settlements, budgets].find((r) => r.error)
+  if (failed?.error) throw new Error(failed.error.message)
 
-  const expenses = expenseRows ?? []
-  const splits = splitRows ?? []
+  const month = defaultMonth(f)
+  const plan = planForMonth(f, month)
+  const hasCosts = plan.total > 0
+  const from = plan.aOwesB >= 0 ? f.a : f.b
+  const to = plan.aOwesB >= 0 ? f.b : f.a
 
-  // Month spend per category (expenses dated within the current month).
-  const monthSpend = expenses
-    .filter((e) => e.date.slice(0, 7) === month)
-    .map((e) => ({ category: e.category, amount: e.amount }))
-  const progress = budgetProgress(
-    (budgetRows ?? []).map((b) => ({ category: b.category, limitAmount: b.limit_amount })),
-    monthSpend,
+  const memberIds = [f.a.id, f.b.id].filter((id): id is string => id != null)
+  const live = new Set((expenses.data ?? []).map((e) => e.id))
+  const once = computeOutstanding(
+    (expenses.data ?? []).map((e) => ({ id: e.id, paidByUserId: e.paid_by_user_id, amount: Number(e.amount) })),
+    (splits.data ?? [])
+      .filter((s) => live.has(s.expense_id))
+      .map((s) => ({ expenseId: s.expense_id, userId: s.user_id, shareAmount: Number(s.share_amount) })),
+    (settlements.data ?? []).map((s) => ({ fromUserId: s.from_user_id, toUserId: s.to_user_id, amount: Number(s.amount) })),
+    memberIds,
   )
-  const monthTotal = monthSpend.reduce((s, e) => s + e.amount, 0)
+  const nameOf = (id: string | null) => (id === user.id ? 'You' : id === f.a.id ? f.a.name : f.b.name)
+  const square = once.outstanding <= 0 || !once.owerId
+  const owes = square ? 'All square' : `${nameOf(once.owerId)} ${once.owerId === user.id ? 'owe' : 'owes'} ${once.owedId === user.id ? 'you' : nameOf(once.owedId)}`
 
-  // Hero progress: this month's total spend vs the sum of all category limits.
-  const budgetTotal = (budgetRows ?? []).reduce((s, b) => s + b.limit_amount, 0)
-  const budgetPct = budgetTotal > 0 ? Math.round((monthTotal / budgetTotal) * 100) : 0
+  const spend = (expenses.data ?? [])
+    .filter((e) => (e.date as string).slice(0, 7) === thisMonth.slice(0, 7))
+    .map((e) => ({ category: e.category as string, amount: Number(e.amount) }))
+  const spent = spend.reduce((s, e) => s + e.amount, 0)
+  const close = budgetProgress(effectiveBudgets(budgets.data ?? []), spend).filter((b) => b.limit > 0 && b.ratio >= 0.75)
 
-  // Who owes who — recomputed live, oriented from the current user's view.
-  const balance = computeWhoOwesWho(
-    expenses.map((e) => ({ id: e.id, paidByUserId: e.paid_by_user_id, amount: e.amount })),
-    splits.map((s) => ({ expenseId: s.expense_id, userId: s.user_id, shareAmount: s.share_amount })),
-    members.map((m) => m.userId),
-  )
-  const settled = balance.amount <= 0 || !balance.debtorUserId || !balance.creditorUserId
-  // The "other" member is the partner (the member who isn't the signed-in user).
-  const partner = members.find((m) => m.userId !== user.id)
-  const partnerName = partner ? partner.name : 'Your partner'
-  // Direction relative to "you": creditor === you → partner owes you.
-  const partnerOwesYou = !settled && balance.creditorUserId === user.id
-  const owesLabel = settled
-    ? 'ALL SQUARE'
-    : partnerOwesYou
-      ? `${displayName(balance.debtorUserId!, members, user.id).toUpperCase()} OWES YOU`
-      : `YOU OWE ${displayName(balance.creditorUserId!, members, user.id).toUpperCase()}`
-  const owesAmount = settled ? formatZar(0) : formatZar(balance.amount)
-
-  // Upcoming bills + subscriptions in the next 7 days.
-  const now = new Date()
-  const soon = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
-  function due(rrule: string | null, explicit: string | null): Date | null {
-    if (explicit) {
-      const d = new Date(explicit)
-      if (!Number.isNaN(d.getTime())) return d
-    }
-    if (rrule) {
-      try {
-        return nextOccurrence(rrule, now)
-      } catch {
-        return null
-      }
-    }
-    return null
-  }
-  const upcoming = [
-    ...(billRows ?? []).map((b) => ({ name: b.name, amount: b.amount, when: due(b.recurrence_rrule, b.next_due) })),
-    ...(subRows ?? []).map((s) => ({ name: s.name, amount: s.amount, when: due(s.recurrence_rrule, s.next_charge) })),
-  ]
-    .filter((x) => x.when != null && x.when <= soon)
-    .sort((a, b) => (a.when!.getTime() - b.when!.getTime()))
-  const dueTotal = upcoming.reduce((s, u) => s + u.amount, 0)
-  const dueCount = upcoming.length
-
-  // Budgets running hot: most-at-risk first, only categories with a real limit.
-  const hotRows = progress.filter((p) => p.limit > 0).slice(0, 4)
+  // What goes off soon: dated household costs once settling up has begun.
+  const week = new Date(Date.parse(f.today) + 7 * 86_400_000).toISOString().slice(0, 10)
+  const coming =
+    month === thisMonth
+      ? f.costs
+          .filter((c) => c.debitDay && c.frequency === 'monthly')
+          .map((c) => ({ ...c, on: nextDebitDate(c.debitDay!, f.today) }))
+          .filter((c) => c.on <= week)
+          .sort((x, y) => x.on.localeCompare(y.on))
+      : []
+  const legacyBills = (bills.count ?? 0) + (subs.count ?? 0)
 
   return (
-    <main className="animate-[fadeIn_250ms_ease] px-[22px] pb-[120px] pt-2">
+    <Page>
       <ScreenHeader title="Money" />
 
-      <div className="space-y-4">
-        {/* Spent-this-month hero. */}
-        <section className="rounded-[22px] bg-sage-700 p-[18px] text-cream-50">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-sage-200">
-            Spent this month
-          </p>
-          <p className="mt-1.5 break-words font-serif text-[clamp(28px,9vw,38px)] font-semibold leading-none tabular-nums">
-            {formatZarRounded(monthTotal)}
-          </p>
-          <div className="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-white/[0.18]">
-            <div
-              className="h-full rounded-full bg-terracotta-300"
-              style={{ width: `${Math.min(100, budgetPct)}%` }}
-            />
-          </div>
-          <p className="mt-2 text-[13px] font-medium text-sage-200">
-            {budgetTotal > 0
-              ? `${budgetPct}% of ${formatZarRounded(budgetTotal)}`
-              : 'No budget set this month'}
-          </p>
-        </section>
+      <Link href="/money/costs" className="block rounded-[22px] bg-sage-700 p-[18px] text-cream-50">
+        <span className="block text-[13px] text-sage-100">
+          Household costs, {month === thisMonth ? 'this month' : monthLabel(month)}
+        </span>
+        <span className="mt-1 block font-serif text-[clamp(30px,10vw,40px)] leading-none font-semibold tabular-nums">
+          {hasCosts ? zar(plan.total) : 'Not set up yet'}
+        </span>
+        {hasCosts ? (
+          <>
+            <span className="mt-3 block text-[14.5px]">
+              {f.a.name} {zar(plan.share.a)} · {f.b.name} {zar(plan.share.b)}
+            </span>
+            {Math.abs(plan.aOwesB) >= 1 ? (
+              <span className="mt-3 block rounded-[14px] bg-cream-50/15 px-3.5 py-2.5 text-[15px] font-semibold">
+                {from.name} pays {to.name} {zar(Math.abs(plan.aOwesB))}
+              </span>
+            ) : null}
+          </>
+        ) : (
+          <span className="mt-2 block text-[14px]">List what you pay for each month and see who owes what.</span>
+        )}
+      </Link>
 
-        {/* Two stat tiles. */}
-        <div className="grid grid-cols-2 gap-4">
-          {/* Partner owes you — terracotta tile with optimistic Settle up. */}
-          <div className="rounded-[18px] border border-terracotta-100 bg-terracotta-50 p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-terracotta-600">
-              {owesLabel}
-            </p>
-            <div className="mt-2.5">
-              {settled ? (
-                <p className="break-words font-serif text-[clamp(22px,7vw,28px)] font-semibold leading-none tabular-nums text-terracotta-700">
-                  {formatZar(0)}
-                </p>
-              ) : (
-                <SettleUpButton amountLabel={owesAmount} partnerName={partnerName} />
-              )}
-            </div>
-          </div>
-
-          {/* Due this week — white tile. */}
-          <Link
-            href="/money/bills"
-            className="block rounded-[18px] border border-cream-300 bg-cream-50 p-4"
-          >
-            <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-sage-600">
-              Due this week
-            </p>
-            <p className="mt-2.5 break-words font-serif text-[clamp(22px,7vw,28px)] font-semibold leading-none tabular-nums text-terracotta-900">
-              {formatZarRounded(dueTotal)}
-            </p>
-            <p className="mt-2 text-[13px] text-sage-600">
-              {dueCount === 0 ? 'Nothing due' : `${dueCount} ${dueCount === 1 ? 'bill' : 'bills'}`}
-            </p>
-          </Link>
-        </div>
-
-        {/* Budgets running hot. */}
-        <section className="rounded-[18px] border border-cream-300 bg-cream-50 p-[18px]">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-sage-600">
-            Budgets running hot
-          </p>
-          {hotRows.length === 0 ? (
-            <p className="mt-3 text-sm text-sage-600">
-              No budgets set yet.{' '}
-              <Link href="/money/budget" className="font-medium text-terracotta-700 underline">
-                Set this month&apos;s budget
-              </Link>
-              .
-            </p>
-          ) : (
-            <ul className="mt-3.5 space-y-3.5">
-              {hotRows.map((p) => {
-                const hot = p.ratio >= 0.75
-                return (
-                  <li key={p.category} className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 text-sm">
-                      <span className="min-w-0 truncate font-medium text-terracotta-900">{p.category}</span>
-                      <span className="shrink-0 tabular-nums text-sage-600">
-                        {formatZar(p.spent)} / {formatZar(p.limit)}
-                      </span>
-                    </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-[#EDE4D4]">
-                      <div
-                        className={hot ? 'h-full bg-terracotta-400' : 'h-full bg-sage-400'}
-                        style={{ width: `${Math.min(100, Math.round(p.ratio * 100))}%` }}
-                      />
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        </section>
-
-        {/* Drill-in list. */}
-        <nav className="space-y-2.5">
-          {DRILL_INS.map((d) => (
-            <Link
-              key={d.href}
-              href={d.href}
-              className="flex items-center justify-between rounded-[16px] border border-cream-300 bg-cream-50 px-4 py-3.5"
-            >
-              <span className="text-sm font-medium text-terracotta-900">{d.label}</span>
-              <Chevron />
-            </Link>
-          ))}
-        </nav>
-
-        {/* Bond card — link to the mortgage module. */}
-        <Link
-          href="/mortgage"
-          className="flex items-center justify-between rounded-[18px] border border-terracotta-100 bg-terracotta-50 px-4 py-4"
-        >
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-terracotta-600">
-              Bond tracker
-            </p>
-            <p className="mt-1 text-sm text-terracotta-900">
-              Paid down, ahead of schedule &amp; redraw available
-            </p>
-          </div>
-          <Chevron />
+      <div className="grid grid-cols-2 gap-2.5">
+        <Link href="/money/who-owes-who">
+          <Tile label="Once-off expenses" value={square ? 'All square ✓' : zar(once.outstanding)} note={square ? 'Nothing to pay back' : owes} />
+        </Link>
+        <Link href="/money/expenses">
+          <Tile label="Logged this month" value={zar(spent)} note={`${spend.length} expense${spend.length === 1 ? '' : 's'}`} />
         </Link>
       </div>
-    </main>
+
+      <Link
+        href="/money/expenses?new=1"
+        className="flex min-h-[48px] items-center justify-center rounded-full bg-terracotta-400 text-[15px] font-semibold text-cream-50 hover:bg-terracotta-500"
+      >
+        + Add an expense
+      </Link>
+
+      {close.map((b) => (
+        <Banner key={b.category}>
+          <strong>{b.category}</strong>: {zar(b.spent)} of your {zar(b.limit)} budget {b.over ? 'is over' : 'is used'}.
+        </Banner>
+      ))}
+
+      {coming.length ? (
+        <Panel title="Going off this week" aside={zar(coming.reduce((s, c) => s + c.amount, 0))}>
+          <ul className="divide-y divide-[#F2EBDF] text-[14.5px]">
+            {coming.map((c) => (
+              <li key={c.id} className="flex justify-between gap-3 py-2">
+                <span className="text-terracotta-900">
+                  {c.name} <span className="text-[13px] text-[#8a7163]">{dateLabel(c.on)}</span>
+                </span>
+                <span className="font-semibold tabular-nums">{zar(c.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      ) : null}
+
+      <nav aria-label="Money" className="space-y-2">
+        <LinkRow href="/money/costs" label="Household costs" note="Who pays what each month" />
+        <LinkRow
+          href="/mortgage"
+          label="Bond"
+          note={f.bond ? `${zar(f.bond.summary.now.closing)} ${f.bond.summary.started ? 'owed' : `after ${monthLabel(f.bond.startDate)}`}` : 'Set up your home loan'}
+        />
+        <LinkRow href="/money/expenses" label="Shared expenses" note="Once-off things one of you paid for" />
+        <LinkRow href="/money/who-owes-who" label="Who owes who" note="Pay each other back for shared expenses" />
+        <LinkRow href="/money/budget" label="Budget" note="Set a limit per category" />
+        <LinkRow href="/money/savings" label="Savings goals" />
+        {legacyBills ? <LinkRow href="/money/bills" label="Bills & subscriptions" note={`${legacyBills}`} /> : null}
+      </nav>
+    </Page>
   )
 }

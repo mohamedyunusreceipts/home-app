@@ -1,4 +1,5 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ScreenHeader } from '@/components/shell/screen-header'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
 import { FoodTabs } from '@/components/food/tabs'
@@ -17,14 +18,10 @@ export default async function BudgetMealsPage() {
     .returns<Pick<PantryItemRow, 'name'>[]>()
 
   return (
-    <main className="min-h-screen p-8">
-      <div className="mx-auto max-w-2xl space-y-6">
-        <header className="space-y-1">
-          <h1 className="font-serif text-3xl text-terracotta-700">Budget meals</h1>
-          <p className="text-sage-600">
-            Get affordable meal ideas for the week, using what you already have.
-          </p>
-        </header>
+    <main className="min-h-screen px-4 pt-2 pb-[120px]">
+      <div className="mx-auto max-w-2xl space-y-5">
+        <ScreenHeader title="Budget meals" backHref="/food" backLabel="Back to Food" />
+        <p className="-mt-3 text-sage-600">Get affordable meal ideas for the week, using what you already have.</p>
 
         <FoodTabs active="/food/budget" />
 

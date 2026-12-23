@@ -117,7 +117,7 @@ export function InstallPrompt() {
 
   return (
     <div
-      className="fixed inset-x-0 bottom-0 z-50 flex justify-center px-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
+      className="fixed inset-x-0 bottom-[calc(94px+env(safe-area-inset-bottom))] z-30 flex justify-center px-4 md:bottom-4"
       role="region"
       aria-label="Install app"
     >
@@ -125,7 +125,7 @@ export function InstallPrompt() {
         {mode === 'installable' ? (
           <>
             <p className="flex-1 text-sm text-sage-800">
-              Add Home to your device for a faster, full-screen experience.
+              Install Home so it opens like an app and can send you reminders.
             </p>
             <Button size="sm" onClick={install}>
               Install Home
@@ -142,7 +142,7 @@ export function InstallPrompt() {
         ) : (
           <>
             <p className="flex-1 text-sm text-sage-800">
-              Install Home: tap Share, then &ldquo;Add to Home Screen&rdquo;.
+              To get reminders on this device: tap Share, then &ldquo;Add to Home Screen&rdquo;, and open Home from there.
             </p>
             <Button
               variant="ghost"

@@ -2,15 +2,9 @@
 
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
+import { amountField } from '@/lib/form-fields'
 
 export type SaveBudgetResult = { error: string } | { success: true }
-
-function num(formData: FormData, key: string): number | null {
-  const raw = String(formData.get(key) ?? '').trim()
-  if (raw === '') return null
-  const n = Number(raw)
-  return Number.isFinite(n) ? n : null
-}
 
 /**
  * Upsert a per-category budget limit for a given month. month comes in as
@@ -23,7 +17,7 @@ export async function saveBudgetAction(formData: FormData): Promise<SaveBudgetRe
 
   const monthRaw = String(formData.get('month') ?? '').trim()
   const category = String(formData.get('category') ?? '').trim()
-  const limitAmount = num(formData, 'limit_amount')
+  const limitAmount = amountField(formData, 'limit_amount')
 
   if (!/^\d{4}-\d{2}$/.test(monthRaw)) return { error: 'Please choose a valid month.' }
   if (!category) return { error: 'Please choose a category.' }

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { ItemPhoto } from './item-photo'
 
 /**
  * Photo picker for a wardrobe item. Uploads to Drive via POST /api/drive/upload
@@ -17,10 +18,13 @@ export function PhotoField({
   ownerUserId,
   initialDriveFileId = '',
   disabled,
+  onUploadingChange,
 }: {
   ownerUserId: string
   initialDriveFileId?: string
   disabled?: boolean
+  /** Lets the form hold back Save until the upload has finished. */
+  onUploadingChange?: (uploading: boolean) => void
 }) {
   const [driveFileId, setDriveFileId] = useState(initialDriveFileId)
   const [status, setStatus] = useState<
@@ -33,6 +37,7 @@ export function PhotoField({
     if (!file) return
     setFileName(file.name)
     setStatus('uploading')
+    onUploadingChange?.(true)
 
     const body = new FormData()
     body.set('file', file)
@@ -58,6 +63,8 @@ export function PhotoField({
       }
     } catch {
       setStatus('error')
+    } finally {
+      onUploadingChange?.(false)
     }
   }
 
@@ -66,10 +73,14 @@ export function PhotoField({
       <label className="block text-sm font-medium text-sage-800">
         Photo <span className="text-sage-500">(optional)</span>
       </label>
+      {driveFileId && (
+        <div className="relative size-24 overflow-hidden rounded-xl border border-sage-200 bg-sage-50">
+          <ItemPhoto driveFileId={driveFileId} />
+        </div>
+      )}
       <input
         type="file"
         accept="image/*"
-        capture="environment"
         onChange={handleChange}
         disabled={disabled || status === 'uploading'}
         className="block w-full text-sm text-sage-700 file:mr-3 file:rounded-md file:border-0 file:bg-sage-100 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-sage-800 hover:file:bg-sage-200 disabled:opacity-50"
@@ -90,7 +101,7 @@ export function PhotoField({
       )}
       {status === 'error' && (
         <p className="text-xs text-terracotta-700">
-          That upload did not work. You can still save the item without a photo.
+          That upload did not work. You can still save the item without the new photo.
         </p>
       )}
     </div>

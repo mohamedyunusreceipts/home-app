@@ -1,41 +1,33 @@
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Panel } from '@/components/money/blocks'
+import { ScreenHeader } from '@/components/shell/screen-header'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
-import { FoodTabs } from '@/components/food/tabs'
-import type { GroceryItemRow } from '@/components/food/types'
-import { GroceryList } from './grocery-list'
+import { ShoppingList, type ShoppingItem } from '@/components/food/shopping-list'
 
+/** The same shopping list as on /food, on its own (quick-add links here). */
 export default async function GroceryPage() {
   const { householdId } = await requireHousehold()
   const supabase = await createClient()
 
-  const { data: items } = await supabase
+  const { data: items, error } = await supabase
     .from('grocery_items')
-    .select('id, household_id, name, qty, unit, source, checked, added_by_user_id')
+    .select('id, name, qty, unit, checked')
     .eq('household_id', householdId)
     .is('deleted_at', null)
-    .order('checked', { ascending: true })
     .order('created_at', { ascending: true })
-    .returns<GroceryItemRow[]>()
+    .returns<ShoppingItem[]>()
 
   return (
-    <main className="min-h-screen p-8">
-      <div className="mx-auto max-w-2xl space-y-6">
-        <header className="space-y-1">
-          <h1 className="font-serif text-3xl text-terracotta-700">Grocery list</h1>
-        </header>
-
-        <FoodTabs active="/food/grocery" />
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="font-serif text-terracotta-700">What to buy</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <GroceryList items={items ?? []} />
-          </CardContent>
-        </Card>
-      </div>
+    <main className="mx-auto max-w-xl px-4 pt-2 pb-[120px]">
+      <ScreenHeader title="Shopping list" backHref="/food" backLabel="Back to Food" />
+      <Panel>
+        {error ? (
+          <p role="alert" className="mb-2 text-[14px] text-[#A63D2F]">
+            Couldn&apos;t load the list. Reopen the page to try again.
+          </p>
+        ) : null}
+        <ShoppingList items={items ?? []} />
+      </Panel>
     </main>
   )
 }

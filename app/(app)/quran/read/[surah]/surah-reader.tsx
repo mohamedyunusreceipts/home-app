@@ -6,6 +6,7 @@ import {
   RECITERS,
   DEFAULT_RECITER,
   audioUrl,
+  type Ayah,
   type Surah,
   type HifzStatus,
 } from '@/lib/quran/meta'
@@ -22,9 +23,12 @@ function toArabicDigits(n: number): string {
 
 export function SurahReader({
   surah,
+  basmala,
   initialStatus,
 }: {
   surah: Surah
+  /** Al-Fatihah 1:1, shown as the heading; null where there is none. */
+  basmala: Ayah | null
   initialStatus: HifzStatus | null
 }) {
   const { showToast } = useShell()
@@ -81,7 +85,9 @@ export function SurahReader({
     sequentialRef.current = sequential
     el.src = audioUrl(surah.number, ayahNumber, reciter)
     setPlayingAyah(ayahNumber)
-    void el.play().catch(() => {
+    void el.play().catch((e: unknown) => {
+      // Tapping another ayah interrupts this one; that isn't a failure.
+      if (e instanceof DOMException && e.name === 'AbortError') return
       sequentialRef.current = false
       setPlayingAyah(null)
       showToast('Could not play the recitation.')
@@ -114,7 +120,7 @@ export function SurahReader({
     }
   }
 
-  function updateStatus(next: HifzStatus) {
+  function updateStatus(next: HifzStatus | null) {
     const optimisticPrev = status
     setStatus(next)
     startTransition(async () => {
@@ -123,7 +129,9 @@ export function SurahReader({
         setStatus(optimisticPrev)
         showToast(result.error)
       } else {
-        showToast(next === 'memorised' ? 'Marked as memorised' : 'Marked as learning')
+        showToast(
+          next === null ? 'Set to not started' : next === 'memorised' ? 'Marked as memorised' : 'Marked as learning',
+        )
       }
     })
   }
@@ -135,7 +143,7 @@ export function SurahReader({
       {/* Controls: reciter + play whole surah + hifz status. */}
       <section className="rounded-[20px] border border-cream-300 bg-cream-50 p-[18px]">
         <label className="block">
-          <span className="text-[12px] font-medium text-[#8a7163]">Reciter</span>
+          <span className="text-[14px] font-medium text-[#8a7163]">Reciter</span>
           <select
             value={reciter}
             onChange={(e) => {
@@ -155,7 +163,7 @@ export function SurahReader({
         <button
           type="button"
           onClick={playWholeSurah}
-          className="mt-3 inline-flex items-center gap-2 rounded-full border border-cream-300 bg-cream-50 px-4 py-2 text-[13px] font-semibold text-sage-600 transition-colors hover:bg-cream-100"
+          className="mt-3 inline-flex items-center gap-2 rounded-full border border-cream-300 bg-cream-50 px-4 min-h-[44px] text-[14px] font-semibold text-sage-600 transition-colors hover:bg-cream-100"
         >
           {isSequential ? (
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -171,18 +179,18 @@ export function SurahReader({
         </button>
 
         <div className="mt-4 border-t border-[#F2EBDF] pt-4">
-          <span className="text-[12px] font-medium text-[#8a7163]">Memorisation</span>
-          <div className="mt-2 grid grid-cols-2 gap-2">
-            {(['learning', 'memorised'] as const).map((s) => {
+          <span className="text-[14px] font-medium text-[#8a7163]">Memorisation</span>
+          <div className="mt-2 grid grid-cols-3 gap-2">
+            {([null, 'learning', 'memorised'] as const).map((s) => {
               const active = status === s
               return (
                 <button
-                  key={s}
+                  key={s ?? 'none'}
                   type="button"
                   disabled={pending}
                   onClick={() => updateStatus(s)}
                   aria-pressed={active}
-                  className={`rounded-[12px] border px-3 py-2.5 text-[14px] font-semibold capitalize transition-colors disabled:opacity-60 ${
+                  className={`min-h-[44px] rounded-[12px] border px-1.5 py-2.5 text-[14px] font-semibold transition-colors disabled:opacity-60 ${
                     active
                       ? s === 'memorised'
                         ? 'border-[#7A9B7A] bg-[#F1F5F1] text-[#3B523C]'
@@ -190,7 +198,7 @@ export function SurahReader({
                       : 'border-cream-300 bg-white text-[#8a7163]'
                   }`}
                 >
-                  {s}
+                  {s === null ? 'Not started' : s === 'learning' ? 'Learning' : 'Memorised'}
                 </button>
               )
             })}
@@ -199,17 +207,17 @@ export function SurahReader({
       </section>
 
       {/* Basmala heading (rendered when bismillah=true). */}
-      {surah.bismillah ? (
+      {basmala ? (
         <div className="rounded-[20px] border border-cream-300 bg-cream-50 px-[18px] py-5 text-center">
           <p
             className="font-arabic text-[26px] leading-[1.9] text-terracotta-900"
             dir="rtl"
             lang="ar"
           >
-            بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ
+            {basmala.arabic}
           </p>
-          <p className="mt-1 text-[12px] text-[#8a7163]">
-            In the name of Allah, the Entirely Merciful, the Especially Merciful.
+          <p className="mt-1 text-[14px] text-[#8a7163]">
+            {basmala.translation}
           </p>
         </div>
       ) : null}
@@ -232,7 +240,7 @@ export function SurahReader({
                 aria-label={
                   isPlaying ? `Stop āyah ${ayah.number}` : `Play āyah ${ayah.number}`
                 }
-                className="mt-1 flex size-[34px] shrink-0 items-center justify-center rounded-full bg-[#F1F5F1] text-[#3B523C] transition-colors hover:bg-[#DCE7DC]"
+                className="mt-1 flex size-11 shrink-0 items-center justify-center rounded-full bg-[#F1F5F1] text-[#3B523C] transition-colors hover:bg-[#DCE7DC]"
               >
                 {isPlaying ? (
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -274,7 +282,7 @@ export function SurahReader({
             </div>
 
             {/* Transliteration */}
-            <p className="mt-3 text-[13px] italic text-[#8a7163]">{ayah.transliteration}</p>
+            <p className="mt-3 text-[14px] italic text-[#8a7163]">{ayah.transliteration}</p>
 
             {/* Translation */}
             <p className="mt-2 text-[14px] leading-relaxed text-terracotta-900">

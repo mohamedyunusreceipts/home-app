@@ -2,7 +2,10 @@ import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
 import { formatZarRounded } from '@/components/money/format'
 import { TodayTimeline } from '@/components/dashboard/today-timeline'
+import { HeaderBell } from '@/components/shell/header-bell'
+import type { RecurringTable } from '@/components/home/map'
 import {
+  autoPaysToday,
   type FeedAvatar,
   type FeedItem,
   type BillFeedItem,
@@ -30,15 +33,17 @@ type MealRow = {
   free_text: string | null
 }
 
-type BillRowLite = { id: string; name: string; amount: number; next_due: string | null }
-type SubRowLite = { id: string; name: string; amount: number; next_charge: string | null }
-type ChoreRowLite = {
+type BillRowLite = {
   id: string
   name: string
-  next_due: string | null
-  last_done_at: string | null
-  assignee_user_id: string | null
+  amount: number
+  next_due: string
+  recurrence_rrule: string | null
+  auto_pay: boolean
 }
+type SubRowLite = { id: string; name: string; amount: number; next_charge: string }
+type ChoreRowLite = { id: string; name: string; next_due: string; assignee_user_id: string | null }
+type MaintenanceRowLite = { id: string; item: string; next_due: string }
 type CalRow = {
   source: string
   source_id: string
@@ -56,14 +61,24 @@ function initialOf(member: MemberRow): string {
 
 /**
  * Today — a single time-sorted feed for the day (Africa/Johannesburg) merging
- * meals, bills/subscriptions, calendar events and chores. "need you" counts the
- * actionable-today items not yet done (unpaid bills/subs + unticked chores).
+ * meals, bills/subscriptions, calendar events, chores, cleaning and maintenance.
  */
 export default async function DashboardPage() {
   const { householdId } = await requireHousehold()
   const supabase = await createClient()
 
   const today = todayIsoJhb()
+
+  // Chores and cleaning tasks due today or overdue (next_due ≤ today).
+  const dueChores = (table: 'chores' | 'cleaning_tasks') =>
+    supabase
+      .from(table)
+      .select('id, name, next_due, assignee_user_id')
+      .eq('household_id', householdId)
+      .is('deleted_at', null)
+      .not('next_due', 'is', null)
+      .lte('next_due', today)
+      .returns<ChoreRowLite[]>()
 
   const [
     { data: household },
@@ -73,6 +88,8 @@ export default async function DashboardPage() {
     { data: billRows },
     { data: subRows },
     { data: choreRows },
+    { data: cleaningRows },
+    { data: maintenanceRows },
     { data: calRows },
   ] = await Promise.all([
     supabase.from('households').select('name').eq('id', householdId).maybeSingle<{ name: string }>(),
@@ -96,7 +113,7 @@ export default async function DashboardPage() {
     // Bills due today or overdue (next_due ≤ today).
     supabase
       .from('bills')
-      .select('id, name, amount, next_due')
+      .select('id, name, amount, next_due, recurrence_rrule, auto_pay')
       .eq('household_id', householdId)
       .is('deleted_at', null)
       .not('next_due', 'is', null)
@@ -110,15 +127,16 @@ export default async function DashboardPage() {
       .not('next_charge', 'is', null)
       .lte('next_charge', today)
       .returns<SubRowLite[]>(),
-    // Chores due today or overdue (next_due ≤ today).
+    dueChores('chores'),
+    dueChores('cleaning_tasks'),
     supabase
-      .from('chores')
-      .select('id, name, next_due, last_done_at, assignee_user_id')
+      .from('maintenance_reminders')
+      .select('id, item, next_due')
       .eq('household_id', householdId)
       .is('deleted_at', null)
       .not('next_due', 'is', null)
       .lte('next_due', today)
-      .returns<ChoreRowLite[]>(),
+      .returns<MaintenanceRowLite[]>(),
     // Calendar events whose start falls on today (timestamps span the local day).
     supabase
       .from('v_calendar_all')
@@ -168,11 +186,29 @@ export default async function DashboardPage() {
   // No clock time on a due date → anchor at 09:00 like the reference.
   const MONEY_MINUTES = 9 * 60
   for (const b of billRows ?? []) {
-    const overdue = (b.next_due ?? today) < today
+    if (b.auto_pay) {
+      // Nothing to do, so just a note on the day it goes off.
+      if (autoPaysToday(b, today)) {
+        items.push({
+          kind: 'static',
+          id: `bill-${b.id}`,
+          sortMinutes: MONEY_MINUTES,
+          timeLabel: '09:00',
+          title: `${b.name} · ${formatZarRounded(b.amount)}`,
+          tag: 'MONEY · auto-pay',
+          module: 'money',
+          dot: 'routine',
+        })
+      }
+      continue
+    }
+    const overdue = b.next_due < today
     const item: BillFeedItem = {
       kind: 'bill',
       billKind: 'bill',
-      id: `bill-${b.id}`,
+      id: `bill-${b.id}-${b.next_due}`,
+      rowId: b.id,
+      due: b.next_due,
       sortMinutes: MONEY_MINUTES,
       timeLabel: '09:00',
       title: b.name,
@@ -185,11 +221,13 @@ export default async function DashboardPage() {
     items.push(item)
   }
   for (const s of subRows ?? []) {
-    const overdue = (s.next_charge ?? today) < today
+    const overdue = s.next_charge < today
     const item: BillFeedItem = {
       kind: 'bill',
       billKind: 'subscription',
-      id: `sub-${s.id}`,
+      id: `sub-${s.id}-${s.next_charge}`,
+      rowId: s.id,
+      due: s.next_charge,
       sortMinutes: MONEY_MINUTES,
       timeLabel: '09:00',
       title: s.name,
@@ -205,7 +243,7 @@ export default async function DashboardPage() {
   // ── Calendar events today (tag by category, social dot) ──────────────────
   for (const ev of calRows ?? []) {
     // Filter to events whose start is on today's local calendar date. (The view
-    // also surfaces bills/chores/meals; we already render those natively, so
+    // also surfaces bills/chores/meals/maintenance; we already render those natively, so
     // skip those categories to avoid duplication.)
     if (['bills', 'chores', 'meals', 'maintenance'].includes(ev.category)) continue
     const startsToday = todayIsoJhb(new Date(ev.start)) === today
@@ -223,22 +261,32 @@ export default async function DashboardPage() {
     items.push(cal)
   }
 
-  // ── Chores due today/overdue, not done today (HOUSE, actionable) ─────────
-  for (const c of choreRows ?? []) {
-    const doneToday = c.last_done_at != null && todayIsoJhb(new Date(c.last_done_at)) === today
-    if (doneToday) continue
+  // ── Chores, cleaning and maintenance due today/overdue (HOUSE, actionable) ─
+  // Ticking one off always moves next_due past today, so these are all still to do.
+  const due: { table: RecurringTable; tag: string; row: ChoreRowLite }[] = [
+    ...(choreRows ?? []).map((row) => ({ table: 'chores' as const, tag: 'HOUSE', row })),
+    ...(cleaningRows ?? []).map((row) => ({ table: 'cleaning_tasks' as const, tag: 'HOUSE', row })),
+    ...(maintenanceRows ?? []).map((m) => ({
+      table: 'maintenance_reminders' as const,
+      tag: 'MAINTENANCE',
+      row: { id: m.id, name: m.item, next_due: m.next_due, assignee_user_id: null },
+    })),
+  ]
+  for (const { table, tag, row } of due) {
+    const avatar = row.assignee_user_id ? memberAvatarById[row.assignee_user_id] : undefined
     const chore: ChoreFeedItem = {
       kind: 'chore',
-      id: `chore-${c.id}`,
+      id: `${table}-${row.id}-${row.next_due}`,
+      rowId: row.id,
+      table,
+      due: row.next_due,
       sortMinutes: 17 * 60 + 30, // 17:30, like the reference bins chore
       timeLabel: '17:30',
-      title: c.name,
-      tag: 'HOUSE',
+      title: row.name,
+      tag: row.next_due < today ? `${tag} · overdue` : tag,
       module: 'chore',
       dot: 'action',
-      ...(c.assignee_user_id && memberAvatarById[c.assignee_user_id]
-        ? { avatar: memberAvatarById[c.assignee_user_id] }
-        : {}),
+      ...(avatar ? { avatar } : {}),
     }
     items.push(chore)
   }
@@ -246,17 +294,13 @@ export default async function DashboardPage() {
   // Sort the whole feed by derived time.
   items.sort((a, b) => a.sortMinutes - b.sortMinutes)
 
-  // "need you" = actionable-today items not yet done = unpaid bills/subs +
-  // unticked chores currently in the feed.
-  const needYou = items.filter((i) => i.kind === 'bill' || i.kind === 'chore').length
-
   return (
     <TodayTimeline
       householdName={household?.name ?? 'Home'}
       dateLabel={headerDateLabel()}
       avatars={avatars}
       items={items}
-      needYou={needYou}
+      bell={<HeaderBell />}
     />
   )
 }

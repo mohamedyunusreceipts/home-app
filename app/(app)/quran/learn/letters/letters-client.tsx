@@ -61,7 +61,7 @@ function LetterGrid() {
               {l.letter}
             </p>
             <p className="mt-2 text-[13px] font-semibold text-terracotta-900">{l.name}</p>
-            <p className="text-[12px] text-[#8a7163]">
+            <p className="text-[14px] text-[#8a7163]">
               sound: <span className="italic">{l.translit}</span>
             </p>
             {open ? <FormsRow letter={l.letter} /> : null}
@@ -110,7 +110,7 @@ function Flashcards() {
           <button
             type="button"
             onClick={() => setRevealed(true)}
-            className="mt-4 inline-flex items-center rounded-full border border-cream-300 bg-white px-4 py-2 text-[13px] font-semibold text-sage-600 transition-colors hover:bg-cream-100"
+            className="mt-4 inline-flex items-center rounded-full border border-cream-300 bg-white min-h-[44px] px-4 text-[14px] font-semibold text-sage-600 transition-colors hover:bg-cream-100"
           >
             Reveal name
           </button>

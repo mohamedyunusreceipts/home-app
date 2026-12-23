@@ -133,3 +133,40 @@ describe('generateOutfit', () => {
     expect(outfit.itemIds).toEqual(['a'])
   })
 })
+
+describe('generateOutfit with dresses', () => {
+  const shoes = item({ id: 'shoe', category: 'shoes' })
+  const dressA = item({ id: 'dress-a', category: 'dress' })
+  const dressB = item({ id: 'dress-b', category: 'dress' })
+
+  it('uses a dress in place of a missing top + bottom', () => {
+    const outfit = generateOutfit([item({ id: 'top', category: 'top' }), shoes, dressA])
+    expect(outfit.itemIds).toEqual(['dress-a', 'shoe'])
+    expect(outfit.missingCategories).toEqual(['outerwear', 'accessory'])
+  })
+
+  it('takes turns so every top, bottom and dress comes up', () => {
+    const items = [
+      item({ id: 'top-a', category: 'top' }),
+      item({ id: 'top-b', category: 'top' }),
+      item({ id: 'bot-a', category: 'bottom' }),
+      dressA,
+      dressB,
+    ]
+    const seen = new Set<string>()
+    for (let seed = 0; seed < 4; seed++) {
+      const { items: picked } = generateOutfit(items, {}, { seed })
+      const cats = picked.map((i) => i.category)
+      // Never a dress together with a top or bottom.
+      expect(cats).toEqual(cats.includes('dress') ? ['dress'] : ['top', 'bottom'])
+      picked.forEach((i) => seen.add(i.id))
+    }
+    expect([...seen].sort()).toEqual(items.map((i) => i.id).sort())
+  })
+
+  it('leaves the outfit alone when only one of top / bottom is asked for', () => {
+    const outfit = generateOutfit([dressA], {}, { requiredCategories: ['top'] })
+    expect(outfit.itemIds).toEqual([])
+    expect(outfit.missingCategories).toEqual(['top'])
+  })
+})

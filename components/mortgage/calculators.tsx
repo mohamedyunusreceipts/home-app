@@ -7,7 +7,7 @@ import {
   extraPaymentPayoff,
   interestSplit,
 } from '@/lib/mortgage/engine'
-import { formatZar, formatDate } from './format'
+import { formatZar } from './format'
 
 const inputClass =
   'w-full rounded-md border border-sage-300 bg-cream-50 px-3 py-2 text-sage-900 placeholder:text-sage-400 focus:border-terracotta-400 focus:outline-none focus:ring-2 focus:ring-terracotta-200'
@@ -20,8 +20,6 @@ export type CalculatorDefaults = {
   instalment: number
   /** Current outstanding balance (latest statement) if available. */
   currentBalance: number
-  /** Available redraw computed server-side, or null when no statements. */
-  availableRedraw: number | null
 }
 
 function Field({
@@ -37,15 +35,16 @@ function Field({
 }) {
   return (
     <div className="space-y-2">
-      <label className="block text-sm font-medium text-sage-800">{label}</label>
+      <label className="block text-sm font-medium text-sage-800">{label}
       <input
         type="number"
         inputMode="decimal"
         step={step}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className={inputClass}
+        className={`mt-2 ${inputClass}`}
       />
+      </label>
     </div>
   )
 }
@@ -66,10 +65,9 @@ const n = (s: string) => {
 
 export function Calculators({ defaults }: { defaults: CalculatorDefaults }) {
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div className="grid gap-6 ">
       <BondRepaymentCalc defaults={defaults} />
       <ExtraPaymentCalc defaults={defaults} />
-      <RedrawCalc defaults={defaults} />
       <InterestSplitCalc defaults={defaults} />
     </div>
   )
@@ -96,7 +94,7 @@ function BondRepaymentCalc({ defaults }: { defaults: CalculatorDefaults }) {
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        <Field label="Principal (R)" value={principal} onChange={setPrincipal} />
+        <Field label="Bond amount (R)" value={principal} onChange={setPrincipal} />
         <Field label="Annual rate (%)" value={rate} onChange={setRate} />
         <Field label="Term (months)" value={term} onChange={setTerm} step="1" />
         <Result
@@ -128,7 +126,7 @@ function ExtraPaymentCalc({ defaults }: { defaults: CalculatorDefaults }) {
     <Card>
       <CardHeader>
         <CardTitle className="font-serif text-terracotta-700">
-          Extra-payment payoff
+          Paying a bit extra
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -138,44 +136,13 @@ function ExtraPaymentCalc({ defaults }: { defaults: CalculatorDefaults }) {
         <Field label="Extra per month (R)" value={extra} onChange={setExtra} />
         {result ? (
           <div>
-            <Result label="Months to payoff" value={String(result.monthsToPayoff)} />
-            <Result label="Payoff date" value={formatDate(result.payoffDate)} />
+            <Result label="Months until paid off" value={String(result.monthsToPayoff)} />
             <Result label="Months saved" value={String(result.monthsSaved)} />
             <Result label="Interest saved" value={formatZar(result.interestSaved)} />
             <Result label="Total interest" value={formatZar(result.totalInterest)} />
           </div>
         ) : (
           <p className="text-sm text-sage-600">Enter values to see the payoff.</p>
-        )}
-      </CardContent>
-    </Card>
-  )
-}
-
-function RedrawCalc({ defaults }: { defaults: CalculatorDefaults }) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="font-serif text-terracotta-700">
-          Available redraw
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3 text-sage-800">
-        {defaults.availableRedraw == null ? (
-          <p className="text-sm text-sage-600">
-            Add at least one statement on the Statements page to calculate how much
-            you can redraw.
-          </p>
-        ) : (
-          <>
-            <p className="font-serif text-3xl font-semibold text-terracotta-700">
-              {formatZar(defaults.availableRedraw)}
-            </p>
-            <p className="text-sm text-sage-600">
-              Based on your captured statements and original schedule. Capture a new
-              statement to refresh this figure.
-            </p>
-          </>
         )}
       </CardContent>
     </Card>
@@ -201,7 +168,7 @@ function InterestSplitCalc({ defaults }: { defaults: CalculatorDefaults }) {
     <Card>
       <CardHeader>
         <CardTitle className="font-serif text-terracotta-700">
-          Interest split
+          Where a payment goes
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -211,7 +178,7 @@ function InterestSplitCalc({ defaults }: { defaults: CalculatorDefaults }) {
         {split ? (
           <div>
             <Result label="Goes to interest" value={formatZar(split.interest)} />
-            <Result label="Goes to principal" value={formatZar(split.principal)} />
+            <Result label="Pays off the bond" value={formatZar(split.principal)} />
           </div>
         ) : (
           <p className="text-sm text-sage-600">Enter values to see the split.</p>

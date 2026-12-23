@@ -1,9 +1,9 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useState, useTransition, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { useShell } from '@/components/shell/shell-context'
-import { completeChoreAction } from '@/app/(app)/home/actions'
+import { completeRecurringAction } from '@/app/(app)/home/actions'
 import { markBillPaidAction } from '@/app/(app)/dashboard/actions'
 import type { FeedAvatar, FeedItem } from './feed'
 
@@ -15,9 +15,11 @@ export type TimelineProps = {
   avatars: FeedAvatar[]
   /** Time-sorted feed for today. */
   items: FeedItem[]
-  /** Seed for the "need you" counter: unpaid bills + unchecked chores. */
-  needYou: number
+  /** Notification bell, shown beside the menu button. */
+  bell: ReactNode
 }
+
+const OFFLINE = 'That didn’t save. Check your connection.'
 
 const ROLE_BG: Record<'owner' | 'partner', string> = {
   owner: '#C77B5C', // terracotta — first / owner
@@ -97,7 +99,7 @@ function Dot({ kind }: { kind: FeedItem['dot'] }) {
   )
 }
 
-export function TodayTimeline({ householdName, dateLabel, avatars, items, needYou }: TimelineProps) {
+export function TodayTimeline({ householdName, dateLabel, avatars, items, bell }: TimelineProps) {
   const { showToast, openMore } = useShell()
   const router = useRouter()
   const [, startTransition] = useTransition()
@@ -106,11 +108,11 @@ export function TodayTimeline({ householdName, dateLabel, avatars, items, needYo
   const [paidBills, setPaidBills] = useState<Record<string, boolean>>({})
   const [checkedChores, setCheckedChores] = useState<Record<string, boolean>>({})
 
-  // Live "need you" counter: seed minus everything completed this session.
-  const completedCount =
-    Object.values(paidBills).filter(Boolean).length +
-    Object.values(checkedChores).filter(Boolean).length
-  const needYouNow = Math.max(0, needYou - completedCount)
+  // Live "need you" counter: unpaid bills + unticked chores still in the feed.
+  const needYouNow = items.filter(
+    (i) =>
+      (i.kind === 'bill' && !paidBills[i.id]) || (i.kind === 'chore' && !checkedChores[i.id]),
+  ).length
 
   const plannedCount = items.length
 
@@ -119,7 +121,9 @@ export function TodayTimeline({ householdName, dateLabel, avatars, items, needYo
     setPaidBills((prev) => ({ ...prev, [item.id]: true }))
     showToast(`${item.title} paid · ${item.amountLabel}`)
     startTransition(async () => {
-      const result = await markBillPaidAction(item.billKind, item.id)
+      const result = await markBillPaidAction(item.billKind, item.rowId, item.due).catch(
+        () => ({ error: OFFLINE }),
+      )
       if ('error' in result) {
         // Roll back the optimistic flip if the server rejected it.
         setPaidBills((prev) => ({ ...prev, [item.id]: false }))
@@ -135,7 +139,9 @@ export function TodayTimeline({ householdName, dateLabel, avatars, items, needYo
     setCheckedChores((prev) => ({ ...prev, [item.id]: true }))
     showToast(`${item.title} — done`)
     startTransition(async () => {
-      const result = await completeChoreAction(item.id)
+      const result = await completeRecurringAction(item.table, item.rowId, item.due).catch(
+        () => ({ error: OFFLINE }),
+      )
       if ('error' in result) {
         setCheckedChores((prev) => ({ ...prev, [item.id]: false }))
         showToast(result.error)
@@ -160,7 +166,8 @@ export function TodayTimeline({ householdName, dateLabel, avatars, items, needYo
               {householdName}
             </span>
           </div>
-          <span className="shrink-0">
+          <span className="flex shrink-0 items-center gap-2">
+            {bell}
             <MoreButton onClick={openMore} />
           </span>
         </div>
@@ -298,7 +305,7 @@ function RowCard({
               fontWeight: 600,
             }}
           >
-            Pay now
+            Mark paid
           </button>
         </div>
       </div>
@@ -320,7 +327,7 @@ function RowCard({
       >
         <div className="flex items-center gap-3">
           <Checkbox checked={checked} />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div
               className="break-words"
               style={{
@@ -336,6 +343,11 @@ function RowCard({
               <ModuleTag>{item.tag}</ModuleTag>
             </div>
           </div>
+          {item.avatar && (
+            <span className="shrink-0">
+              <Avatar avatar={item.avatar} size={26} />
+            </span>
+          )}
         </div>
       </button>
     )

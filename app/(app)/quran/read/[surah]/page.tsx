@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation'
 import { ScreenHeader } from '@/components/shell/screen-header'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
+import { forDisplay } from '@/lib/quran/display'
 import { getSurah, type HifzStatus } from '@/lib/quran/surahs'
 import { SurahReader } from './surah-reader'
 
@@ -32,10 +33,18 @@ export default async function SurahPage({
   const initialStatus: HifzStatus | null =
     hifz?.status === 'memorised' || hifz?.status === 'learning' ? hifz.status : null
 
+  // Fix how Amiri draws staggered tanween (see lib/quran/display), and take the
+  // basmala heading from the dataset too.
+  const shown = {
+    ...surah,
+    ayahs: surah.ayahs.map((a) => ({ ...a, arabic: forDisplay(a.arabic) })),
+  }
+  const basmala = surah.bismillah ? (getSurah(1)?.ayahs[0] ?? null) : null
+
   return (
     <main className="min-h-screen px-[22px] pt-2 pb-[120px]">
       <div className="mx-auto max-w-2xl">
-        <ScreenHeader title={surah.englishName} />
+        <ScreenHeader title={surah.englishName} backHref="/quran/read" backLabel="Back to all surahs" />
 
         {/* Surah identity strip. */}
         <section className="mb-3 rounded-[20px] border border-cream-300 bg-cream-50 px-[18px] py-4 text-center">
@@ -46,13 +55,13 @@ export default async function SurahPage({
           >
             {surah.name}
           </p>
-          <p className="mt-1 text-[13px] text-[#8a7163]">
+          <p className="mt-1 text-[14px] text-[#8a7163]">
             {surah.englishNameTranslation} · {surah.revelationType} ·{' '}
             {surah.ayahs.length} āyāt
           </p>
         </section>
 
-        <SurahReader surah={surah} initialStatus={initialStatus} />
+        <SurahReader surah={shown} basmala={basmala} initialStatus={initialStatus} />
       </div>
     </main>
   )

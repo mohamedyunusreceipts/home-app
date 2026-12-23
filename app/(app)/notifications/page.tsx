@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
 import { listNotifications, type NotificationRow } from '@/lib/notifications'
+import { ScreenHeader } from '@/components/shell/screen-header'
 import { MarkAllReadButton } from './mark-all-read-button'
 
 export const metadata = {
@@ -12,7 +13,8 @@ export const metadata = {
 function formatTime(iso: string): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
-  return d.toLocaleString(undefined, {
+  return d.toLocaleString('en-ZA', {
+    timeZone: 'Africa/Johannesburg',
     month: 'short',
     day: 'numeric',
     hour: 'numeric',
@@ -66,11 +68,8 @@ export default async function NotificationsPage() {
   const hasUnread = items.some((n) => n.read_at === null)
 
   return (
-    <main className="mx-auto max-w-2xl px-4 pb-[120px] pt-6">
-      <div className="mb-5 flex items-center justify-between">
-        <h1 className="font-serif text-2xl text-terracotta-700">Notifications</h1>
-        <MarkAllReadButton disabled={!hasUnread} />
-      </div>
+    <main className="mx-auto max-w-2xl px-[18px] pb-[120px] pt-2">
+      <ScreenHeader title="Notifications" action={<MarkAllReadButton disabled={!hasUnread} />} />
 
       {items.length === 0 ? (
         <p className="rounded-lg border border-dashed border-cream-300 px-4 py-12 text-center text-sm text-sage-600">

@@ -2,7 +2,8 @@
 
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { savePreferencesAction, type ActionResult } from '@/app/(app)/wardrobe/actions'
+import { useAction } from '@/components/calendar/action-ui'
+import { savePreferencesAction } from '@/app/(app)/wardrobe/actions'
 
 const inputClass =
   'w-full rounded-md border border-sage-300 bg-cream-50 px-3 py-2 text-sage-900 placeholder:text-sage-400 focus:border-terracotta-400 focus:outline-none focus:ring-2 focus:ring-terracotta-200'
@@ -11,8 +12,7 @@ type SizeRow = { key: string; value: string }
 
 /**
  * Per-user sizes (freeform key/value, e.g. "Tops"→"M", "Ring"→"R/2") + style
- * notes. Backed by wardrobe_preferences, shared with the Vault "Sizes &
- * preferences" tab (spec §9.7).
+ * notes. Backed by wardrobe_preferences.
  */
 export function PreferencesForm({
   initialSizes,
@@ -24,8 +24,9 @@ export function PreferencesForm({
   const [rows, setRows] = useState<SizeRow[]>(
     initialSizes.length > 0 ? initialSizes : [{ key: '', value: '' }],
   )
-  const [pending, setPending] = useState(false)
-  const [message, setMessage] = useState<string | null>(null)
+  const { pending, error, run } = useAction()
+  const [saved, setSaved] = useState(false)
+  const message = error ?? (saved ? 'Saved.' : null)
 
   function update(i: number, patch: Partial<SizeRow>) {
     setRows((prev) => prev.map((r, idx) => (idx === i ? { ...r, ...patch } : r)))
@@ -37,16 +38,18 @@ export function PreferencesForm({
     setRows((prev) => prev.filter((_, idx) => idx !== i))
   }
 
-  async function handleSubmit(formData: FormData) {
-    setPending(true)
-    setMessage(null)
-    const result: ActionResult = await savePreferencesAction(formData)
-    setPending(false)
-    setMessage('error' in result ? result.error : 'Saved.')
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const formData = new FormData(e.currentTarget)
+    setSaved(false)
+    run(
+      () => savePreferencesAction(formData),
+      () => setSaved(true),
+    )
   }
 
   return (
-    <form action={handleSubmit} className="space-y-4">
+    <form onSubmit={handleSubmit} className="space-y-4">
       <div className="space-y-3">
         <p className="text-sm font-medium text-sage-800">Sizes</p>
         {rows.map((row, i) => (

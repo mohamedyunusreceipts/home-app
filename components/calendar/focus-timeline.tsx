@@ -2,22 +2,31 @@
 
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { deleteEventAction } from '@/app/(app)/calendar/actions'
 import {
   ALL_CATEGORIES,
   CATEGORY_META,
   type CalendarCategory,
   type CalendarEventRow,
+  type ManualEventRow,
 } from './types'
 import {
+  addDays,
   bucketByDay,
   buildWeekStrip,
   buildAgenda,
+  buildUpcoming,
+  dayKeyOf,
   monthLabelUpper,
   timeLabelOf,
-  todayKey,
+  weekStart,
+  whenLabel,
 } from './month'
+import { ConfirmButton, fields } from './action-ui'
 import { EventDialog } from './event-dialog'
+
+/** Upcoming events listed before "Show all". */
+const UPCOMING_PREVIEW = 8
 
 const agendaHeadingStyle: React.CSSProperties = {
   fontWeight: 600,
@@ -29,36 +38,60 @@ const agendaHeadingStyle: React.CSSProperties = {
 
 interface FocusTimelineProps {
   rows: CalendarEventRow[]
-  /** Display year/month for the month label (app timezone). */
-  year: number
-  month: number
+  /** Stored manual events, for the location and notes the calendar view lacks. */
+  manualEvents: ManualEventRow[]
+  /** Today and the earliest loaded day, 'YYYY-MM-DD' (app timezone). */
+  today: string
+  historyFrom: string
+  /** Event to open straight away (from a /calendar?event=… link). */
+  initialEventId: string | null
 }
 
 /**
- * Calendar — "Focus Timeline" redesign. A month label + Mon–Sun week strip
- * (today = terracotta pill, event days get a dot), then an agenda grouped by
- * day ("TODAY · …" + "LATER THIS WEEK"). Manual events can still be created /
- * edited (event-dialog) and category source filters are preserved.
+ * Calendar — "Focus Timeline" redesign. A month label + Mon–Sun week strip that
+ * steps week by week (today = terracotta pill, event days get a dot), then an
+ * agenda from the selected day to the end of its week, then events further
+ * ahead. Manual events can be created / edited (event-dialog) and category
+ * source filters are preserved.
  */
-export function FocusTimeline({ rows, year, month }: FocusTimelineProps) {
-  const router = useRouter()
-  const today = useMemo(() => todayKey(), [])
-
+export function FocusTimeline({
+  rows,
+  manualEvents,
+  today,
+  historyFrom,
+  initialEventId,
+}: FocusTimelineProps) {
   const [active, setActive] = useState<Set<CalendarCategory>>(
     () => new Set(ALL_CATEGORIES),
   )
-  const [selected, setSelected] = useState<CalendarEventRow | null>(null)
-  const [editing, setEditing] = useState<{ open: boolean; row: CalendarEventRow | null }>({
-    open: false,
-    row: null,
-  })
+  const [selected, setSelected] = useState<CalendarEventRow | null>(
+    () => rows.find((r) => r.source === 'manual' && r.source_id === initialEventId) ?? null,
+  )
+  const [day, setDay] = useState(() => (selected ? dayKeyOf(selected.start) : today))
+  const [showAll, setShowAll] = useState(false)
+  const [editing, setEditing] = useState<{ event: ManualEventRow | null } | null>(null)
 
   const filtered = useMemo(() => rows.filter((r) => active.has(r.category)), [rows, active])
   const byDay = useMemo(() => bucketByDay(filtered), [filtered])
-  const week = useMemo(() => buildWeekStrip(byDay, today), [byDay, today])
-  const agenda = useMemo(() => buildAgenda(byDay, today), [byDay, today])
-  const todayGroup = agenda[0] ?? null
+  const week = useMemo(() => buildWeekStrip(byDay, day, today), [byDay, day, today])
+  const agenda = useMemo(() => buildAgenda(byDay, day), [byDay, day])
+  const dayGroup = agenda[0]!
   const laterGroups = agenda.slice(1)
+
+  const monday = weekStart(day)
+  const isThisWeek = monday === weekStart(today)
+  const upcoming = useMemo(() => buildUpcoming(filtered, addDays(monday, 6)), [filtered, monday])
+  const upcomingCount = upcoming.reduce((n, m) => n + m.events.length, 0)
+  const upcomingShown = showAll
+    ? upcoming
+    : buildUpcoming(filtered, addDays(monday, 6), UPCOMING_PREVIEW)
+  const [year, month] = day.split('-').map(Number)
+
+  /** Step a week; lands on today in the current week, otherwise on Monday. */
+  function stepWeek(delta: number) {
+    const target = addDays(monday, delta * 7)
+    setDay(target === weekStart(today) ? today : target)
+  }
 
   function toggle(cat: CalendarCategory) {
     setActive((prev) => {
@@ -71,23 +104,51 @@ export function FocusTimeline({ rows, year, month }: FocusTimelineProps) {
 
   return (
     <div>
-      {/* Month label */}
-      <div
-        style={{
-          fontWeight: 600,
-          fontSize: 11,
-          letterSpacing: '0.08em',
-          textTransform: 'uppercase',
-          color: '#7A9B7A',
-        }}
-      >
-        {monthLabelUpper(year, month)}
+      {/* Month label + week navigation */}
+      <div className="flex items-center justify-between gap-2">
+        <div
+          aria-live="polite"
+          style={{
+            fontWeight: 600,
+            fontSize: 11,
+            letterSpacing: '0.08em',
+            textTransform: 'uppercase',
+            color: '#7A9B7A',
+          }}
+        >
+          {monthLabelUpper(year!, month!)}
+        </div>
+        <div className="flex items-center">
+          {day !== today && (
+            <button
+              type="button"
+              onClick={() => setDay(today)}
+              className="min-h-[44px] rounded-full px-3 text-[13px] font-semibold text-[#B36548]"
+            >
+              Today
+            </button>
+          )}
+          <WeekArrow
+            label="Previous week"
+            path="M15 18l-6-6 6-6"
+            disabled={monday <= historyFrom}
+            onClick={() => stepWeek(-1)}
+          />
+          <WeekArrow label="Next week" path="M9 6l6 6-6 6" onClick={() => stepWeek(1)} />
+        </div>
       </div>
 
       {/* Week strip (Mon–Sun) */}
-      <div className="mt-2.5 grid grid-cols-7 gap-1">
+      <div className="mt-1 grid grid-cols-7 gap-1">
         {week.map((d) => (
-          <div key={d.key} className="flex flex-col items-center">
+          <button
+            key={d.key}
+            type="button"
+            onClick={() => setDay(d.key)}
+            aria-pressed={d.key === day}
+            aria-label={`${dayName(d.key)}${d.hasEvents ? ', has events' : ''}`}
+            className="flex min-h-[56px] flex-col items-center rounded-[12px] py-1"
+          >
             <span
               style={{
                 fontWeight: 600,
@@ -108,6 +169,7 @@ export function FocusTimeline({ rows, year, month }: FocusTimelineProps) {
                 fontSize: 14,
                 background: d.isToday ? '#C77B5C' : 'transparent',
                 color: d.isToday ? '#FFFDF9' : '#3F2118',
+                boxShadow: d.key === day ? '0 0 0 2px #FFFDF9, 0 0 0 3.5px #C77B5C' : 'none',
               }}
             >
               {d.day}
@@ -121,9 +183,22 @@ export function FocusTimeline({ rows, year, month }: FocusTimelineProps) {
                 background: d.hasEvents ? (d.special ? '#C77B5C' : '#7A9B7A') : 'transparent',
               }}
             />
-          </div>
+          </button>
         ))}
       </div>
+
+      <label className="mt-2 flex items-center justify-end gap-2 text-[12px] font-medium text-[#8a7163]">
+        Go to date
+        <input
+          type="date"
+          value={day}
+          min={historyFrom}
+          onChange={(e) => {
+            if (e.target.value >= historyFrom) setDay(e.target.value)
+          }}
+          className="min-h-[44px] rounded-[12px] border border-cream-300 bg-white px-2.5 text-[16px] text-terracotta-900"
+        />
+      </label>
 
       {/* Category source filters (preserved) */}
       <div className="mt-4 flex flex-wrap gap-2">
@@ -156,37 +231,37 @@ export function FocusTimeline({ rows, year, month }: FocusTimelineProps) {
 
       {/* Agenda grouped by day */}
       <div className="mt-6 space-y-6">
-        {/* TODAY */}
-        {todayGroup && (
-          <section>
-            <h2 style={agendaHeadingStyle}>TODAY · {todayGroup.label}</h2>
-            <div className="mt-2.5 space-y-2.5">
-              {todayGroup.events.length === 0 ? (
-                <EmptyRow />
-              ) : (
-                todayGroup.events.map((ev, i) => (
-                  <EventRow
-                    key={`${ev.source}-${ev.source_id}-${i}`}
-                    row={ev}
-                    onClick={() => setSelected(ev)}
-                  />
-                ))
-              )}
-            </div>
-          </section>
-        )}
+        {/* Selected day */}
+        <section>
+          <h2 style={agendaHeadingStyle}>
+            {day === today ? `TODAY · ${dayGroup.label}` : dayGroup.label}
+          </h2>
+          <div className="mt-2.5 space-y-2.5">
+            {dayGroup.events.length === 0 ? (
+              <EmptyRow text={day === today ? 'Nothing planned today.' : 'Nothing planned.'} />
+            ) : (
+              dayGroup.events.map((ev, i) => (
+                <EventRow
+                  key={`${ev.source}-${ev.source_id}-${i}`}
+                  row={ev}
+                  onClick={() => setSelected(ev)}
+                />
+              ))
+            )}
+          </div>
+        </section>
 
-        {/* LATER THIS WEEK */}
+        {/* Rest of the week */}
         {laterGroups.length > 0 && (
           <section>
-            <h2 style={agendaHeadingStyle}>LATER THIS WEEK</h2>
+            <h2 style={agendaHeadingStyle}>{isThisWeek ? 'LATER THIS WEEK' : 'LATER THAT WEEK'}</h2>
             <div className="mt-2.5 space-y-2.5">
               {laterGroups.flatMap((group) =>
                 group.events.map((ev, i) => (
                   <EventRow
-                    key={`${ev.source}-${ev.source_id}-${i}`}
+                    key={`${group.key}-${ev.source}-${ev.source_id}-${i}`}
                     row={ev}
-                    dowPrefix={group.dow}
+                    dayPrefix={group.dow}
                     onClick={() => setSelected(ev)}
                   />
                 )),
@@ -194,12 +269,38 @@ export function FocusTimeline({ rows, year, month }: FocusTimelineProps) {
             </div>
           </section>
         )}
+
+        {/* Events, trips and birthdays after the week on screen */}
+        {upcomingShown.map((group) => (
+          <section key={group.label}>
+            <h2 style={agendaHeadingStyle}>COMING UP · {group.label}</h2>
+            <div className="mt-2.5 space-y-2.5">
+              {group.events.map((ev) => (
+                <EventRow
+                  key={`${ev.row.source}-${ev.row.source_id}`}
+                  row={ev.row}
+                  dayPrefix={ev.label}
+                  onClick={() => setSelected(ev.row)}
+                />
+              ))}
+            </div>
+          </section>
+        ))}
+        {!showAll && upcomingCount > UPCOMING_PREVIEW && (
+          <button
+            type="button"
+            onClick={() => setShowAll(true)}
+            className="min-h-[44px] w-full text-[13px] font-semibold text-[#5F8160]"
+          >
+            Show all {upcomingCount} upcoming
+          </button>
+        )}
       </div>
 
       {/* Create manual event */}
       <button
         type="button"
-        onClick={() => setEditing({ open: true, row: null })}
+        onClick={() => setEditing({ event: null })}
         className="mt-6 flex w-full items-center justify-center gap-2"
         style={{
           borderRadius: 16,
@@ -221,30 +322,70 @@ export function FocusTimeline({ rows, year, month }: FocusTimelineProps) {
       {selected && (
         <EventDetail
           row={selected}
+          event={
+            selected.source === 'manual'
+              ? (manualEvents.find((e) => e.id === selected.source_id) ?? null)
+              : null
+          }
           onClose={() => setSelected(null)}
-          onEdit={() => {
-            setEditing({ open: true, row: selected })
+          onEdit={(event) => {
+            setEditing({ event })
             setSelected(null)
-          }}
-          onDeleted={() => {
-            setSelected(null)
-            router.refresh()
           }}
         />
       )}
 
       {/* Create/edit manual-event dialog */}
-      {editing.open && (
+      {editing && (
         <EventDialog
-          row={editing.row}
-          onClose={() => setEditing({ open: false, row: null })}
-          onSaved={() => {
-            setEditing({ open: false, row: null })
-            router.refresh()
+          event={editing.event}
+          defaultDay={day}
+          onClose={() => setEditing(null)}
+          onSaved={(savedDay) => {
+            // Make sure the saved event is what's on screen.
+            setDay(savedDay >= historyFrom ? savedDay : historyFrom)
+            setActive((prev) => new Set(prev).add('manual'))
           }}
         />
       )}
     </div>
+  )
+}
+
+const DAY_NAME = new Intl.DateTimeFormat('en-ZA', {
+  timeZone: 'UTC',
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+})
+
+function dayName(key: string): string {
+  return DAY_NAME.format(new Date(`${key}T00:00:00Z`))
+}
+
+function WeekArrow({
+  label,
+  path,
+  disabled,
+  onClick,
+}: {
+  label: string
+  path: string
+  disabled?: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="flex size-11 items-center justify-center rounded-full text-[#8a7163] hover:bg-cream-200 disabled:opacity-30"
+    >
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d={path} />
+      </svg>
+    </button>
   )
 }
 
@@ -275,19 +416,19 @@ function CakeIcon() {
 }
 
 /**
- * One agenda event row. In the TODAY group the time sits on the left; in the
- * LATER THIS WEEK group a short weekday (dowPrefix) sits on the left and the
- * time on the right. Birthdays get the highlighted (terracotta) treatment with
+ * One agenda event row. In the selected-day group the time sits on the left; in
+ * later groups a short day (dayPrefix) sits on the left and the time on the
+ * right. Birthdays get the highlighted (terracotta) treatment with
  * a cake icon + "All day".
  */
 function EventRow({
   row,
   onClick,
-  dowPrefix,
+  dayPrefix,
 }: {
   row: CalendarEventRow
   onClick: () => void
-  dowPrefix?: string
+  dayPrefix?: string
 }) {
   const isBirthday = row.category === 'birthdays'
   const time = timeLabelOf(row)
@@ -306,13 +447,14 @@ function EventRow({
       {/* Left gutter: DOW (later rows) or time (today rows). */}
       <span
         style={{
-          width: 38,
+          width: 44,
+          flexShrink: 0,
           fontWeight: 600,
           fontSize: 12,
           color: isBirthday ? '#B36548' : '#8a7163',
         }}
       >
-        {dowPrefix ?? time}
+        {dayPrefix ?? time}
       </span>
 
       {isBirthday ? <CakeIcon /> : <CategoryDot category={row.category} />}
@@ -327,14 +469,14 @@ function EventRow({
       {/* Right side: "All day" for birthdays; the time for later non-today rows. */}
       {isBirthday ? (
         <span style={{ fontSize: 12, fontWeight: 500, color: '#B36548' }}>All day</span>
-      ) : dowPrefix ? (
+      ) : dayPrefix ? (
         <span style={{ fontSize: 12, fontWeight: 600, color: '#8a7163' }}>{time}</span>
       ) : null}
     </button>
   )
 }
 
-function EmptyRow() {
+function EmptyRow({ text }: { text: string }) {
   return (
     <div
       style={{
@@ -346,7 +488,7 @@ function EmptyRow() {
         color: '#8a7163',
       }}
     >
-      Nothing planned today.
+      {text}
     </div>
   )
 }
@@ -354,17 +496,17 @@ function EmptyRow() {
 // ── Event detail: manual events get edit/delete; others deep-link out. ────────
 function EventDetail({
   row,
+  event,
   onClose,
   onEdit,
-  onDeleted,
 }: {
   row: CalendarEventRow
+  /** The stored event behind a manual row. */
+  event: ManualEventRow | null
   onClose: () => void
-  onEdit: () => void
-  onDeleted: () => void
+  onEdit: (event: ManualEventRow) => void
 }) {
   const meta = CATEGORY_META[row.category]
-  const isManual = row.category === 'manual'
 
   return (
     <div
@@ -380,26 +522,39 @@ function EventDetail({
           <div className="min-w-0 flex-1">
             <h3 className="font-serif text-lg text-terracotta-900">{row.title}</h3>
             <p className="text-xs text-sage-500">
-              {meta.label} · {timeLabelOf(row)}
+              {meta.label} · {whenLabel(row)}
             </p>
+            {event?.location && (
+              <p className="mt-2 break-words text-sm text-terracotta-900">{event.location}</p>
+            )}
+            {event?.notes && (
+              <p className="mt-2 whitespace-pre-wrap break-words text-sm text-sage-600">
+                {event.notes}
+              </p>
+            )}
           </div>
         </div>
 
         <div className="mt-4 flex flex-wrap gap-2">
-          {isManual ? (
+          {event ? (
             <>
               <button
                 type="button"
-                onClick={onEdit}
+                onClick={() => onEdit(event)}
                 className="min-h-[44px]"
                 style={{ borderRadius: 999, border: '1px solid #E8DFCE', background: '#FFFDF9', padding: '7px 16px', fontSize: 13, fontWeight: 600, color: '#3F2118' }}
               >
                 Edit
               </button>
-              <DeleteEventButton id={row.source_id} onDeleted={onDeleted} />
+              <ConfirmButton
+                action={() => deleteEventAction(fields({ id: event.id }))}
+                onDone={onClose}
+                doneMessage="Event deleted"
+              />
             </>
           ) : (
-            row.link && (
+            row.link &&
+            row.category !== 'manual' && (
               <Link
                 href={row.link}
                 className="inline-flex min-h-[44px] items-center"
@@ -420,37 +575,5 @@ function EventDetail({
         </div>
       </div>
     </div>
-  )
-}
-
-function DeleteEventButton({ id, onDeleted }: { id: string; onDeleted: () => void }) {
-  const [pending, setPending] = useState(false)
-  return (
-    <button
-      type="button"
-      disabled={pending}
-      className="min-h-[44px]"
-      onClick={async () => {
-        setPending(true)
-        const { deleteEventAction } = await import('@/app/(app)/calendar/actions')
-        const fd = new FormData()
-        fd.set('id', id)
-        const res = await deleteEventAction(fd)
-        setPending(false)
-        if (!('error' in res)) onDeleted()
-      }}
-      style={{
-        borderRadius: 999,
-        border: '1px solid #F4DDD2',
-        background: '#FBF2EE',
-        padding: '7px 16px',
-        fontSize: 13,
-        fontWeight: 600,
-        color: '#974F38',
-        opacity: pending ? 0.5 : 1,
-      }}
-    >
-      {pending ? 'Deleting…' : 'Delete'}
-    </button>
   )
 }

@@ -26,7 +26,7 @@ export default async function QuranReadPage() {
   return (
     <main className="min-h-screen px-[22px] pt-2 pb-[120px]">
       <div className="mx-auto max-w-2xl">
-        <ScreenHeader title="Read" />
+        <ScreenHeader title="Read" backHref="/quran" backLabel="Back to Qur’an" />
 
         <ul className="space-y-2">
           {SURAHS.map((surah) => {
@@ -55,7 +55,7 @@ export default async function QuranReadPage() {
                         </span>
                       ) : null}
                     </div>
-                    <p className="mt-0.5 truncate text-[12px] text-[#8a7163]">
+                    <p className="mt-0.5 truncate text-[14px] text-[#8a7163]">
                       {surah.englishNameTranslation} · {surah.ayahs.length} āyāt
                     </p>
                   </div>

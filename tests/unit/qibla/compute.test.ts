@@ -4,6 +4,7 @@ import {
   distanceToKaabaKm,
   compassPoint,
   normalizeDeg,
+  trueHeading,
   KAABA,
 } from '@/lib/qibla/compute'
 
@@ -57,6 +58,14 @@ describe('compassPoint', () => {
   it('rounds to the nearest 16-point label', () => {
     expect(compassPoint(23.35)).toBe('NNE') // Cape Town's Qibla
     expect(compassPoint(119)).toBe('ESE') // London's Qibla
+  })
+})
+
+describe('trueHeading', () => {
+  it('corrects a magnetic reading for local declination', () => {
+    // Cape Town, about 27° west: a phone reading 50° is really facing 23°.
+    expect(trueHeading(50, -26.8)).toBeCloseTo(23.2, 5)
+    expect(trueHeading(10, -26.8)).toBeCloseTo(343.2, 5)
   })
 })
 

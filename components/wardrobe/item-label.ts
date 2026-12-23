@@ -12,8 +12,10 @@ export function itemLabel(item: WardrobeItemRow): string {
   return tags.length > 0 ? `${name} (${tags.join(', ')})` : name
 }
 
-/** Map a DB row to the generator's GenItem plus a display label. */
-export function toDisplayItem(item: WardrobeItemRow): GenItem & { label: string } {
+/** Map a DB row to the generator's GenItem plus a display label and photo. */
+export function toDisplayItem(
+  item: WardrobeItemRow,
+): GenItem & { label: string; photoDriveFileId: string | null } {
   return {
     id: item.id,
     category: item.category,
@@ -21,5 +23,6 @@ export function toDisplayItem(item: WardrobeItemRow): GenItem & { label: string 
     occasion: item.occasion,
     laundryStatus: item.laundry_status,
     label: itemLabel(item),
+    photoDriveFileId: item.photo_drive_file_id,
   }
 }

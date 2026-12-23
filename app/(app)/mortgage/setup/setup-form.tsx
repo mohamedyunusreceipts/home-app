@@ -1,223 +1,118 @@
 'use client'
 
 import { useState } from 'react'
-import { Button } from '@/components/ui/button'
-import { upsertBondAction } from './actions'
+import { useRouter } from 'next/navigation'
+import { ActionForm, Field, inputCls, MoneyInput } from '@/components/money/ui'
+import type { AccessRule, ExtraMode } from '@/lib/mortgage/ledger'
+import type { PaidFrom } from '@/lib/finance'
+import { saveBond } from '../actions'
 
-const inputClass =
-  'w-full rounded-md border border-sage-300 bg-cream-50 px-3 py-2 text-sage-900 placeholder:text-sage-400 focus:border-terracotta-400 focus:outline-none focus:ring-2 focus:ring-terracotta-200 disabled:opacity-50'
-
-export type BondDefaults = {
+export interface BondDefaults {
   lender: string
-  accountRef: string
-  startDate: string
-  originalPrincipal: string
-  termMonths: string
-  contractualInstalment: string
-  currentAnnualRate: string
-  rateIsPrimeLinked: boolean
-  primeDelta: string
+  accountRef: string | null
+  propertyName: string | null
+  purchasePrice: number | null
+  principal: number
+  startMonth: string
+  years: number
+  primeLinked: boolean
+  prime: number
+  margin: number
+  rate: number
+  adminFee: number
+  paidFrom: PaidFrom
+  extraMode: ExtraMode
+  accessRule: AccessRule
+  recurringExtraA: number
+  recurringExtraB: number
 }
 
-export function SetupForm({ defaults }: { defaults: BondDefaults }) {
-  const [error, setError] = useState<string | null>(null)
-  const [pending, setPending] = useState(false)
-  const [primeLinked, setPrimeLinked] = useState(defaults.rateIsPrimeLinked)
-
-  async function handleSubmit(formData: FormData) {
-    setPending(true)
-    setError(null)
-    const result = await upsertBondAction(formData)
-    if (result && 'error' in result) {
-      setError(result.error)
-      setPending(false)
-    }
-    // On success the action redirects, so this component unmounts.
-  }
+export function SetupForm({ bond, names }: { bond: BondDefaults | null; names: { a: string; b: string } }) {
+  const router = useRouter()
+  const [linked, setLinked] = useState(bond?.primeLinked ?? true)
 
   return (
-    <form action={handleSubmit} className="space-y-4">
-      <div className="space-y-2">
-        <label htmlFor="lender" className="block text-sm font-medium text-sage-800">
-          Lender
-        </label>
-        <input
-          id="lender"
-          name="lender"
-          type="text"
-          required
-          maxLength={80}
-          defaultValue={defaults.lender}
-          placeholder="e.g. ABSA, FNB, Standard Bank"
-          className={inputClass}
-          disabled={pending}
-        />
+    <ActionForm action={saveBond} saved="Bond saved" onDone={() => router.push('/mortgage')}>
+      <Field label="Bank">
+        <input name="lender" required maxLength={80} className={inputCls} defaultValue={bond?.lender ?? ''} placeholder="Standard Bank" />
+      </Field>
+      <Field label="Bond amount">
+        <MoneyInput name="original_principal" required defaultValue={bond?.principal ?? ''} />
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="First instalment">
+          <input type="month" name="start_month" required className={inputCls} defaultValue={bond?.startMonth ?? ''} />
+        </Field>
+        <Field label="Term (years)">
+          <input name="term_years" required inputMode="decimal" className={inputCls} defaultValue={bond?.years ?? 20} />
+        </Field>
       </div>
 
-      <div className="space-y-2">
-        <label htmlFor="account_ref" className="block text-sm font-medium text-sage-800">
-          Account reference <span className="text-sage-500">(optional)</span>
-        </label>
-        <input
-          id="account_ref"
-          name="account_ref"
-          type="text"
-          maxLength={80}
-          defaultValue={defaults.accountRef}
-          placeholder="e.g. 1234567890"
-          className={inputClass}
-          disabled={pending}
-        />
-      </div>
-
-      <div className="space-y-2">
-        <label
-          htmlFor="original_principal"
-          className="block text-sm font-medium text-sage-800"
-        >
-          Original principal (R)
-        </label>
-        <input
-          id="original_principal"
-          name="original_principal"
-          type="number"
-          inputMode="decimal"
-          step="0.01"
-          min="0"
-          required
-          defaultValue={defaults.originalPrincipal}
-          placeholder="e.g. 1500000"
-          className={inputClass}
-          disabled={pending}
-        />
-      </div>
-
-      <div className="space-y-2">
-        <label htmlFor="start_date" className="block text-sm font-medium text-sage-800">
-          Start date
-        </label>
-        <input
-          id="start_date"
-          name="start_date"
-          type="date"
-          required
-          defaultValue={defaults.startDate}
-          className={inputClass}
-          disabled={pending}
-        />
-      </div>
-
-      <div className="space-y-2">
-        <label htmlFor="term_months" className="block text-sm font-medium text-sage-800">
-          Term (months)
-        </label>
-        <input
-          id="term_months"
-          name="term_months"
-          type="number"
-          inputMode="numeric"
-          step="1"
-          min="1"
-          required
-          defaultValue={defaults.termMonths}
-          placeholder="e.g. 240"
-          className={inputClass}
-          disabled={pending}
-        />
-      </div>
-
-      <div className="space-y-2">
-        <label
-          htmlFor="contractual_instalment"
-          className="block text-sm font-medium text-sage-800"
-        >
-          Contractual instalment (R / month)
-        </label>
-        <input
-          id="contractual_instalment"
-          name="contractual_instalment"
-          type="number"
-          inputMode="decimal"
-          step="0.01"
-          min="0"
-          required
-          defaultValue={defaults.contractualInstalment}
-          placeholder="e.g. 15500"
-          className={inputClass}
-          disabled={pending}
-        />
-      </div>
-
-      <div className="space-y-2">
-        <label
-          htmlFor="current_annual_rate"
-          className="block text-sm font-medium text-sage-800"
-        >
-          Current annual rate (%)
-        </label>
-        <input
-          id="current_annual_rate"
-          name="current_annual_rate"
-          type="number"
-          inputMode="decimal"
-          step="0.01"
-          min="0"
-          required
-          defaultValue={defaults.currentAnnualRate}
-          placeholder="e.g. 11.25"
-          className={inputClass}
-          disabled={pending}
-        />
-      </div>
-
-      <div className="space-y-2 rounded-md border border-sage-200 p-3">
-        <label className="flex items-center gap-2 text-sm font-medium text-sage-800">
-          <input
-            name="rate_is_prime_linked"
-            type="checkbox"
-            checked={primeLinked}
-            onChange={(e) => setPrimeLinked(e.target.checked)}
-            className="size-4 accent-terracotta-500"
-            disabled={pending}
-          />
-          Rate is prime-linked
-        </label>
-
-        {primeLinked && (
-          <div className="space-y-2 pt-1">
-            <label
-              htmlFor="prime_delta"
-              className="block text-sm font-medium text-sage-800"
-            >
-              Margin vs prime (%)
-            </label>
-            <input
-              id="prime_delta"
-              name="prime_delta"
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              defaultValue={defaults.primeDelta}
-              placeholder="e.g. -0.5 for prime minus 0.5%"
-              className={inputClass}
-              disabled={pending}
-            />
-            <p className="text-xs text-sage-600">
-              Use a negative value for prime minus, positive for prime plus.
-            </p>
-          </div>
-        )}
-      </div>
-
-      {error && (
-        <p className="text-sm text-terracotta-700" role="alert">
-          {error}
-        </p>
+      <label className="flex min-h-[44px] items-center gap-3 text-[14.5px] text-terracotta-900">
+        <input type="checkbox" name="rate_is_prime_linked" checked={linked} onChange={(e) => setLinked(e.target.checked)} className="size-5 accent-[#C77B5C]" />
+        The rate moves with prime
+      </label>
+      {linked ? (
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Prime at the start (%)">
+            <input name="prime" required inputMode="decimal" className={inputCls} defaultValue={bond?.prime ?? ''} placeholder="10.75" />
+          </Field>
+          <Field label="Above or below (%)" hint="−2 means prime less 2%">
+            <input name="prime_delta" className={inputCls} defaultValue={bond?.margin ?? 0} />
+          </Field>
+        </div>
+      ) : (
+        <Field label="Interest rate (%)">
+          <input name="annual_rate" required inputMode="decimal" className={inputCls} defaultValue={bond?.rate ?? ''} placeholder="10.50" />
+        </Field>
       )}
 
-      <Button type="submit" disabled={pending} className="w-full">
-        {pending ? 'Saving…' : 'Save bond'}
-      </Button>
-    </form>
+      <Field label="Monthly bank fee">
+        <MoneyInput name="admin_fee" defaultValue={bond?.adminFee ?? ''} placeholder="69" />
+      </Field>
+      <Field label="Which account pays the instalment?">
+        <select name="paid_from" className={inputCls} defaultValue={bond?.paidFrom ?? 'joint'}>
+          <option value="a">{names.a}&apos;s account</option>
+          <option value="b">{names.b}&apos;s account</option>
+          <option value="joint">Joint account</option>
+        </select>
+      </Field>
+      <Field label="When you pay in extra" hint="Ask your bank which one they do. Many access bonds keep the instalment the same.">
+        <select name="extra_mode" className={inputCls} defaultValue={bond?.extraMode ?? 'instalment_fixed'}>
+          <option value="instalment_fixed">Instalment stays the same, paid off sooner</option>
+          <option value="term_fixed">Instalment gets smaller, same end date</option>
+        </select>
+      </Field>
+      <Field label="How much each of you can take out">
+        <select name="access_rule" className={inputCls} defaultValue={bond?.accessRule ?? 'extras_less_interest'}>
+          <option value="extras_less_interest">Your extras, less your share of interest</option>
+          <option value="extras_only">Your extras, in full</option>
+          <option value="bank_share">Share of what the bank allows</option>
+        </select>
+      </Field>
+
+      <details open={Boolean(bond && (bond.recurringExtraA || bond.recurringExtraB))}>
+        <summary className="min-h-[36px] cursor-pointer text-[14px] font-semibold text-sage-600">More (optional)</summary>
+        <div className="mt-3 space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label={`${names.a}, extra a month`}>
+              <MoneyInput name="recurring_extra_a" defaultValue={bond?.recurringExtraA || ''} placeholder="0" />
+            </Field>
+            <Field label={`${names.b}, extra a month`}>
+              <MoneyInput name="recurring_extra_b" defaultValue={bond?.recurringExtraB || ''} placeholder="0" />
+            </Field>
+          </div>
+          <Field label="Home">
+            <input name="property_name" maxLength={120} className={inputCls} defaultValue={bond?.propertyName ?? ''} placeholder="Name or address" />
+          </Field>
+          <Field label="Purchase price">
+            <MoneyInput name="purchase_price" defaultValue={bond?.purchasePrice ?? ''} />
+          </Field>
+          <Field label="Bond account number">
+            <input name="account_ref" maxLength={80} className={inputCls} defaultValue={bond?.accountRef ?? ''} />
+          </Field>
+        </div>
+      </details>
+    </ActionForm>
   )
 }

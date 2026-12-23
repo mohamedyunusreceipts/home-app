@@ -1,194 +1,107 @@
 'use client'
 
 import { useState } from 'react'
-import { Button } from '@/components/ui/button'
+import { Field, FormSheet, inputCls } from '@/components/money/ui'
 import { saveEventAction } from '@/app/(app)/calendar/actions'
-import type { CalendarEventRow } from './types'
+import { dayKeyOf, timeLabelOf } from './month'
+import type { ManualEventRow } from './types'
 
-const inputClass =
-  'w-full rounded-md border border-sage-300 bg-cream-50 px-3 py-2 text-sage-900 placeholder:text-sage-400 focus:border-terracotta-400 focus:outline-none focus:ring-2 focus:ring-terracotta-200 disabled:opacity-50'
-
-// SAST (UTC+2) wall-clock value for a datetime-local / date input.
-const sastDateFmt = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Africa/Johannesburg',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-})
-const sastTimeFmt = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Africa/Johannesburg',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-})
-
-function toDateInput(iso: string | null): string {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  return sastDateFmt.format(d)
-}
-function toDateTimeInput(iso: string | null): string {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  return `${sastDateFmt.format(d)}T${sastTimeFmt.format(d)}`
+/** 'YYYY-MM-DDTHH:mm' in SAST. All-day events get a sensible time in case the
+ *  user switches All-day off. */
+function toLocalInput(iso: string, allDay: boolean, fallbackTime: string): string {
+  const time = allDay ? fallbackTime : timeLabelOf({ start: iso, all_day: false })
+  return `${dayKeyOf(iso)}T${time}`
 }
 
 interface EventDialogProps {
-  /** When set, the manual event being edited (its source_id is the calendar_events id). */
-  row: CalendarEventRow | null
+  /** The stored event being edited, or null to create one. */
+  event: ManualEventRow | null
+  /** Day a new event starts on, 'YYYY-MM-DD'. */
+  defaultDay: string
   onClose: () => void
-  onSaved: () => void
+  /** Called with the start day once saved. */
+  onSaved: (day: string) => void
 }
 
-export function EventDialog({ row, onClose, onSaved }: EventDialogProps) {
-  const isEdit = row != null
-  const [allDay, setAllDay] = useState<boolean>(row?.all_day ?? false)
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+export function EventDialog({ event, defaultDay, onClose, onSaved }: EventDialogProps) {
+  const [allDay, setAllDay] = useState(event?.all_day ?? false)
+  const [start, setStart] = useState(
+    event ? toLocalInput(event.start, event.all_day, '09:00') : `${defaultDay}T09:00`,
+  )
+  const [end, setEnd] = useState(
+    event?.end ? toLocalInput(event.end, event.all_day, '10:00') : '',
+  )
 
-  async function handleSubmit(formData: FormData) {
-    setPending(true)
-    setError(null)
-    const res = await saveEventAction(formData)
-    setPending(false)
-    if ('error' in res) {
-      setError(res.error)
-      return
+  function dateField(value: string, set: (v: string) => void, fallbackTime: string) {
+    return {
+      type: allDay ? 'date' : 'datetime-local',
+      value: allDay ? value.slice(0, 10) : value,
+      onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+        const v = e.target.value
+        // Keep the time while all-day is on, so switching back doesn't lose it.
+        set(allDay && v ? `${v}T${value.slice(11) || fallbackTime}` : v)
+      },
+      className: inputCls,
     }
-    onSaved()
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 p-4 sm:items-center"
-      onClick={onClose}
+    <FormSheet
+      title={event ? 'Edit event' : 'New event'}
+      onClose={onClose}
+      submitLabel="Save event"
+      saved="Event saved"
+      action={async (fd) => {
+        const result = await saveEventAction(fd)
+        if (!('error' in result)) onSaved(start.slice(0, 10))
+        return result
+      }}
     >
-      <div
-        className="w-full max-w-lg rounded-xl bg-card p-5 ring-1 ring-foreground/10"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h3 className="mb-4 font-serif text-lg text-terracotta-700">
-          {isEdit ? 'Edit event' : 'New event'}
-        </h3>
+      {event && <input type="hidden" name="id" value={event.id} />}
 
-        <form action={handleSubmit} className="space-y-4">
-          {isEdit && <input type="hidden" name="id" value={row!.source_id} />}
+      <Field label="Title">
+        <input
+          name="title"
+          type="text"
+          required
+          defaultValue={event?.title ?? ''}
+          placeholder="e.g. Dinner with friends"
+          className={inputCls}
+        />
+      </Field>
 
-          <div className="space-y-2">
-            <label htmlFor="ev-title" className="block text-sm font-medium text-sage-800">
-              Title
-            </label>
-            <input
-              id="ev-title"
-              name="title"
-              type="text"
-              required
-              defaultValue={row?.title ?? ''}
-              placeholder="e.g. Dinner with friends"
-              className={inputClass}
-              disabled={pending}
-            />
-          </div>
+      <label className="flex min-h-[44px] items-center gap-2.5 text-[15px] text-terracotta-900">
+        <input
+          type="checkbox"
+          name="all_day"
+          checked={allDay}
+          onChange={(e) => setAllDay(e.target.checked)}
+          className="size-5 accent-terracotta-500"
+        />
+        All day
+      </label>
 
-          <label className="flex items-center gap-2 text-sm text-sage-800">
-            <input
-              type="checkbox"
-              name="all_day"
-              checked={allDay}
-              onChange={(e) => setAllDay(e.target.checked)}
-              disabled={pending}
-            />
-            All-day
-          </label>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <label htmlFor="ev-start" className="block text-sm font-medium text-sage-800">
-                Start
-              </label>
-              <input
-                id="ev-start"
-                name="start"
-                type={allDay ? 'date' : 'datetime-local'}
-                required
-                defaultValue={allDay ? toDateInput(row?.start ?? null) : toDateTimeInput(row?.start ?? null)}
-                className={inputClass}
-                disabled={pending}
-              />
-            </div>
-            <div className="space-y-2">
-              <label htmlFor="ev-end" className="block text-sm font-medium text-sage-800">
-                End <span className="text-sage-500">(optional)</span>
-              </label>
-              <input
-                id="ev-end"
-                name="end"
-                type={allDay ? 'date' : 'datetime-local'}
-                defaultValue={allDay ? toDateInput(row?.end ?? null) : toDateTimeInput(row?.end ?? null)}
-                className={inputClass}
-                disabled={pending}
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <label htmlFor="ev-location" className="block text-sm font-medium text-sage-800">
-              Location <span className="text-sage-500">(optional)</span>
-            </label>
-            <input
-              id="ev-location"
-              name="location"
-              type="text"
-              className={inputClass}
-              disabled={pending}
-            />
-          </div>
-
-          <div className="space-y-2">
-            <label htmlFor="ev-notes" className="block text-sm font-medium text-sage-800">
-              Notes <span className="text-sage-500">(optional)</span>
-            </label>
-            <textarea
-              id="ev-notes"
-              name="notes"
-              rows={2}
-              className={inputClass}
-              disabled={pending}
-            />
-          </div>
-
-          <div className="space-y-2">
-            <label htmlFor="ev-color" className="block text-sm font-medium text-sage-800">
-              Colour <span className="text-sage-500">(optional)</span>
-            </label>
-            <input
-              id="ev-color"
-              name="color"
-              type="color"
-              defaultValue="#14b8a6"
-              className="h-9 w-16 cursor-pointer rounded-md border border-sage-300 bg-cream-50"
-              disabled={pending}
-            />
-          </div>
-
-          {error && (
-            <p className="text-sm text-terracotta-700" role="alert">
-              {error}
-            </p>
-          )}
-
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={pending}>
-              {pending ? 'Saving…' : 'Save event'}
-            </Button>
-          </div>
-        </form>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label={allDay ? 'First day' : 'Starts'}>
+          <input name="start" required {...dateField(start, setStart, '09:00')} />
+        </Field>
+        <Field label={allDay ? 'Last day (optional)' : 'Ends (optional)'}>
+          <input name="end" {...dateField(end, setEnd, '10:00')} />
+        </Field>
       </div>
-    </div>
+
+      <Field label="Location (optional)">
+        <input
+          name="location"
+          type="text"
+          defaultValue={event?.location ?? ''}
+          className={inputCls}
+        />
+      </Field>
+
+      <Field label="Notes (optional)">
+        <textarea name="notes" rows={3} defaultValue={event?.notes ?? ''} className={inputCls} />
+      </Field>
+    </FormSheet>
   )
 }

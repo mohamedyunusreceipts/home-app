@@ -3,12 +3,11 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
+import { inputCls } from '@/components/money/ui'
+import { ConfirmButton } from '@/components/home/action-sheets'
 import { addCatalogueItem, removeCatalogueItem, type CatalogueKind } from './actions'
 
 export type CatalogueItem = { id: string; name: string }
-
-const inputClass =
-  'w-full rounded-md border border-sage-300 bg-cream-50 px-3 py-2 text-sage-900 placeholder:text-sage-400 focus:border-terracotta-400 focus:outline-none focus:ring-2 focus:ring-terracotta-200 disabled:opacity-50'
 
 export function CatalogueSection({
   kind,
@@ -25,26 +24,19 @@ export function CatalogueSection({
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  async function add(formData: FormData) {
-    const name = String(formData.get('name') ?? '')
+  async function add(form: HTMLFormElement) {
+    const name = String(new FormData(form).get('name') ?? '')
     setPending(true)
     setError(null)
-    const result = await addCatalogueItem(kind, name)
+    const result = await addCatalogueItem(kind, name).catch(() => ({
+      error: 'That didn’t save. Check your connection.',
+    }))
     setPending(false)
     if ('error' in result) {
       setError(result.error)
       return
     }
-    router.refresh()
-  }
-
-  async function remove(id: string) {
-    setError(null)
-    const result = await removeCatalogueItem(id)
-    if ('error' in result) {
-      setError(result.error)
-      return
-    }
+    form.reset()
     router.refresh()
   }
 
@@ -62,32 +54,35 @@ export function CatalogueSection({
       ) : (
         <ul className="divide-y divide-sage-100">
           {items.map((item) => (
-            <li key={item.id} className="flex items-center gap-3 py-2">
-              <span className="flex-1 text-sage-900">{item.name}</span>
-              <button
-                type="button"
-                aria-label={`Remove ${item.name}`}
-                title={`Remove ${item.name}`}
-                onClick={() => remove(item.id)}
-                className="rounded-md px-2 py-0.5 text-lg leading-none text-sage-400 hover:bg-terracotta-50 hover:text-terracotta-600 focus:outline-none focus:ring-2 focus:ring-terracotta-200"
-              >
-                &times;
-              </button>
+            <li key={item.id} className="flex min-h-[46px] items-center gap-2">
+              <span className="min-w-0 flex-1 text-base break-words text-sage-900">{item.name}</span>
+              <ConfirmButton
+                label="Remove"
+                ariaLabel={`Remove ${item.name}`}
+                action={() => removeCatalogueItem(item.id)}
+                done={`${item.name} removed`}
+              />
             </li>
           ))}
         </ul>
       )}
 
-      <form action={add} className="flex gap-2 pt-2">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          add(e.currentTarget)
+        }}
+        className="flex gap-2 pt-2"
+      >
         <input
           type="text"
           name="name"
           required
           placeholder={placeholder}
-          className={inputClass}
+          className={inputCls}
           disabled={pending}
         />
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending} className="h-[46px] px-4">
           Add
         </Button>
       </form>

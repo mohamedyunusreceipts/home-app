@@ -3,14 +3,27 @@
 import { revalidatePath } from 'next/cache'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
+import { amountField, dateField } from '@/lib/form-fields'
 import { isValidRrule } from '@/lib/rrule'
-import { computeTickOff, type SharedListItem } from '@/components/home/map'
+import { todayKey } from '@/lib/today'
+import {
+  computeTickOff,
+  type ProjectStatus,
+  type RecurringTable,
+  type SharedListItem,
+} from '@/components/home/map'
+import { firstDueDate } from '@/components/home/next-due'
+import { locateItem, mergeListItems, parseLines } from '@/components/home/list-items'
+import { normaliseUrl } from '@/components/home/url'
 
 type ActionResult = { error: string } | { success: true }
 
 export type TickOffResult =
   | { error: string }
   | { success: true; nextDue: string | null }
+
+const RECURRING_TABLES: RecurringTable[] = ['chores', 'cleaning_tasks', 'maintenance_reminders']
+const PROJECT_STATUSES: ProjectStatus[] = ['idea', 'planning', 'in_progress', 'done']
 
 function str(formData: FormData, key: string): string {
   return String(formData.get(key) ?? '').trim()
@@ -21,13 +34,6 @@ function optStr(formData: FormData, key: string): string | null {
   return v === '' ? null : v
 }
 
-function optNum(formData: FormData, key: string): number | null {
-  const raw = str(formData, key)
-  if (raw === '') return null
-  const n = Number(raw)
-  return Number.isFinite(n) ? n : null
-}
-
 /** Normalise an optional RRULE from the recurrence builder; '' / invalid → null. */
 function optRrule(formData: FormData, key: string): string | null {
   const v = str(formData, key)
@@ -35,110 +41,133 @@ function optRrule(formData: FormData, key: string): string | null {
   return v
 }
 
-// ── Chores ───────────────────────────────────────────────────────────────────
-
-export async function addChoreAction(formData: FormData): Promise<ActionResult> {
-  const { householdId } = await requireHousehold()
-  const supabase = await createClient()
-
-  const name = str(formData, 'name')
-  if (!name) return { error: 'Please give the chore a name.' }
-
-  const { error } = await supabase.from('chores').insert({
-    household_id: householdId,
-    name,
-    assignee_user_id: optStr(formData, 'assignee_user_id'),
-    recurrence_rrule: optRrule(formData, 'recurrence_rrule'),
-    next_due: optStr(formData, 'next_due'),
-  })
-  if (error) return { error: error.message }
-  revalidatePath('/home')
-  return { success: true }
+function refresh() {
+  revalidatePath('/home', 'layout')
+  revalidatePath('/dashboard')
 }
 
-export async function completeChoreAction(id: string): Promise<TickOffResult> {
-  return tickOff('chores', '/home', id)
-}
-
-// ── Cleaning tasks ─────────────────────────────────────────────────────────────
-
-export async function addCleaningTaskAction(formData: FormData): Promise<ActionResult> {
-  const { householdId } = await requireHousehold()
-  const supabase = await createClient()
-
-  const name = str(formData, 'name')
-  if (!name) return { error: 'Please give the task a name.' }
-
-  const { error } = await supabase.from('cleaning_tasks').insert({
-    household_id: householdId,
-    name,
-    assignee_user_id: optStr(formData, 'assignee_user_id'),
-    recurrence_rrule: optRrule(formData, 'recurrence_rrule'),
-    next_due: optStr(formData, 'next_due'),
-  })
-  if (error) return { error: error.message }
-  revalidatePath('/home/cleaning')
-  return { success: true }
-}
-
-export async function completeCleaningTaskAction(id: string): Promise<TickOffResult> {
-  return tickOff('cleaning_tasks', '/home/cleaning', id)
-}
-
-// ── Maintenance reminders ──────────────────────────────────────────────────────
-
-export async function addMaintenanceReminderAction(
-  formData: FormData,
+/** Update a household row, or soft-delete it, reporting if it has already gone. */
+async function patchRow(
+  table: RecurringTable | 'home_projects' | 'shared_lists' | 'shopping_links',
+  id: string,
+  patch: Record<string, unknown>,
 ): Promise<ActionResult> {
   const { householdId } = await requireHousehold()
   const supabase = await createClient()
-
-  const item = str(formData, 'item')
-  if (!item) return { error: 'Please name the maintenance item.' }
-
-  const { error } = await supabase.from('maintenance_reminders').insert({
-    household_id: householdId,
-    item,
-    recurrence_rrule: optRrule(formData, 'recurrence_rrule'),
-    next_due: optStr(formData, 'next_due'),
-    notes: optStr(formData, 'notes'),
-  })
+  const { data, error } = await supabase
+    .from(table)
+    .update({ ...patch, updated_at: new Date().toISOString() })
+    .eq('id', id)
+    .eq('household_id', householdId)
+    .is('deleted_at', null)
+    .select('id')
   if (error) return { error: error.message }
-  revalidatePath('/home/maintenance')
+  if (!data?.length) return { error: 'That item no longer exists.' }
+  refresh()
   return { success: true }
 }
 
-export async function completeMaintenanceReminderAction(
+function softDelete(table: Parameters<typeof patchRow>[0], id: string): Promise<ActionResult> {
+  return patchRow(table, id, { deleted_at: new Date().toISOString() })
+}
+
+// ── Chores, cleaning tasks and maintenance reminders ─────────────────────────
+
+/** Repeat rule + due date. A repeating item with no date starts at its first one. */
+function schedule(formData: FormData) {
+  const rrule = optRrule(formData, 'recurrence_rrule')
+  return {
+    recurrence_rrule: rrule,
+    next_due: dateField(formData, 'next_due') ?? firstDueDate(rrule, todayKey()),
+  }
+}
+
+function recurringRow(
+  table: RecurringTable,
+  formData: FormData,
+): { error: string } | { row: Record<string, unknown> } {
+  if (table === 'maintenance_reminders') {
+    const item = str(formData, 'item')
+    if (!item) return { error: 'Please name the maintenance item.' }
+    return { row: { item, notes: optStr(formData, 'notes'), ...schedule(formData) } }
+  }
+  const name = str(formData, 'name')
+  if (!name) return { error: 'Please give the chore a name.' }
+  return {
+    row: { name, assignee_user_id: optStr(formData, 'assignee_user_id'), ...schedule(formData) },
+  }
+}
+
+async function addRecurring(table: RecurringTable, formData: FormData): Promise<ActionResult> {
+  const { householdId } = await requireHousehold()
+  const parsed = recurringRow(table, formData)
+  if ('error' in parsed) return parsed
+  const supabase = await createClient()
+  const { error } = await supabase
+    .from(table)
+    .insert({ household_id: householdId, ...parsed.row })
+  if (error) return { error: error.message }
+  refresh()
+  return { success: true }
+}
+
+export async function addChoreAction(formData: FormData): Promise<ActionResult> {
+  return addRecurring('chores', formData)
+}
+
+export async function addMaintenanceReminderAction(formData: FormData): Promise<ActionResult> {
+  return addRecurring('maintenance_reminders', formData)
+}
+
+export async function updateRecurringAction(
+  table: RecurringTable,
   id: string,
-): Promise<TickOffResult> {
-  return tickOff('maintenance_reminders', '/home/maintenance', id)
+  formData: FormData,
+): Promise<ActionResult> {
+  if (!RECURRING_TABLES.includes(table)) return { error: 'Unknown item.' }
+  const parsed = recurringRow(table, formData)
+  if ('error' in parsed) return parsed
+  return patchRow(table, id, parsed.row)
+}
+
+export async function deleteRecurringAction(
+  table: RecurringTable,
+  id: string,
+): Promise<ActionResult> {
+  if (!RECURRING_TABLES.includes(table)) return { error: 'Unknown item.' }
+  return softDelete(table, id)
 }
 
 /**
- * Shared tick-off for the three recurring entities. Loads the row's RRULE,
- * computes the patch via the pure helper, and persists it. RLS already scopes
- * the row to the caller's household; we also filter by household_id for safety.
+ * Tick off a chore, cleaning task or maintenance reminder. `seenDue` is the due
+ * date the caller was looking at: if it has moved on, the other person already
+ * ticked it, and ticking again would skip a turn.
  */
-async function tickOff(
-  table: 'chores' | 'cleaning_tasks' | 'maintenance_reminders',
-  revalidate: string,
+export async function completeRecurringAction(
+  table: RecurringTable,
   id: string,
+  seenDue: string | null,
 ): Promise<TickOffResult> {
+  if (!RECURRING_TABLES.includes(table)) return { error: 'Unknown item.' }
   const { user, householdId } = await requireHousehold()
   const supabase = await createClient()
 
   const { data: row, error: loadError } = await supabase
     .from(table)
-    .select('id, recurrence_rrule')
+    .select('id, recurrence_rrule, next_due')
     .eq('id', id)
     .eq('household_id', householdId)
-    .maybeSingle<{ id: string; recurrence_rrule: string | null }>()
+    .is('deleted_at', null)
+    .maybeSingle<{ id: string; recurrence_rrule: string | null; next_due: string | null }>()
 
   if (loadError) return { error: loadError.message }
   if (!row) return { error: 'That item no longer exists.' }
+  if (row.next_due !== seenDue) {
+    refresh()
+    return { success: true, nextDue: row.next_due }
+  }
 
-  const patch = computeTickOff(row.recurrence_rrule, user.id)
-
+  const patch = computeTickOff(row.recurrence_rrule, user.id, new Date(), row.next_due)
   const { error } = await supabase
     .from(table)
     .update(patch)
@@ -146,33 +175,48 @@ async function tickOff(
     .eq('household_id', householdId)
 
   if (error) return { error: error.message }
-  revalidatePath(revalidate)
+  refresh()
   return { success: true, nextDue: patch.next_due }
 }
 
 // ── Home projects ──────────────────────────────────────────────────────────────
 
+function projectRow(formData: FormData) {
+  const status = str(formData, 'status')
+  return {
+    name: str(formData, 'name'),
+    status: PROJECT_STATUSES.find((s) => s === status) ?? 'idea',
+    budget: amountField(formData, 'budget'),
+    notes_md: optStr(formData, 'notes_md'),
+  }
+}
+
 export async function addHomeProjectAction(formData: FormData): Promise<ActionResult> {
   const { householdId } = await requireHousehold()
+  const row = projectRow(formData)
+  if (!row.name) return { error: 'Please give the project a name.' }
+
   const supabase = await createClient()
-
-  const name = str(formData, 'name')
-  if (!name) return { error: 'Please give the project a name.' }
-
-  const status = str(formData, 'status') || 'idea'
-
-  const { error } = await supabase.from('home_projects').insert({
-    household_id: householdId,
-    name,
-    status,
-    budget: optNum(formData, 'budget'),
-    notes_md: optStr(formData, 'notes_md'),
-    // photo_drive_file_ids defaults to '{}' — uploads via /api/drive/upload land
-    // later; Drive-not-connected is handled gracefully by leaving this empty.
-  })
+  // photo_drive_file_ids defaults to '{}'.
+  const { error } = await supabase
+    .from('home_projects')
+    .insert({ household_id: householdId, ...row })
   if (error) return { error: error.message }
-  revalidatePath('/home/projects')
+  refresh()
   return { success: true }
+}
+
+export async function updateHomeProjectAction(
+  id: string,
+  formData: FormData,
+): Promise<ActionResult> {
+  const row = projectRow(formData)
+  if (!row.name) return { error: 'Please give the project a name.' }
+  return patchRow('home_projects', id, row)
+}
+
+export async function deleteHomeProjectAction(id: string): Promise<ActionResult> {
+  return softDelete('home_projects', id)
 }
 
 // ── Shared lists ───────────────────────────────────────────────────────────────
@@ -184,77 +228,110 @@ export async function addSharedListAction(formData: FormData): Promise<ActionRes
   const name = str(formData, 'name')
   if (!name) return { error: 'Please give the list a name.' }
 
-  // Seed items from a newline-separated textarea; each line becomes an unchecked item.
-  const itemsRaw = str(formData, 'items')
-  const items: SharedListItem[] = itemsRaw
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '')
-    .map((text) => ({ text, checked: false }))
-
   const { error } = await supabase.from('shared_lists').insert({
     household_id: householdId,
     name,
-    items,
+    items: mergeListItems([], parseLines(str(formData, 'items'))),
   })
   if (error) return { error: error.message }
-  revalidatePath('/home/lists')
+  refresh()
   return { success: true }
 }
 
-/** Toggle a single item's checked state within a shared list's jsonb array. */
-export async function toggleSharedListItemAction(
+/** Load a list's items, let `change` rework them, and save. */
+async function changeListItems(
   listId: string,
-  index: number,
+  change: (items: SharedListItem[]) => SharedListItem[] | { error: string },
+  patch: Record<string, unknown> = {},
 ): Promise<ActionResult> {
   const { householdId } = await requireHousehold()
   const supabase = await createClient()
-
-  const { data: list, error: loadError } = await supabase
+  const { data: list, error } = await supabase
     .from('shared_lists')
     .select('items')
     .eq('id', listId)
     .eq('household_id', householdId)
-    .maybeSingle<{ items: SharedListItem[] }>()
-
-  if (loadError) return { error: loadError.message }
-  if (!list) return { error: 'That list no longer exists.' }
-
-  const items = [...(list.items ?? [])]
-  const target = items[index]
-  if (!target) return { error: 'That item no longer exists.' }
-  items[index] = { ...target, checked: !target.checked }
-
-  const { error } = await supabase
-    .from('shared_lists')
-    .update({ items })
-    .eq('id', listId)
-    .eq('household_id', householdId)
+    .is('deleted_at', null)
+    .maybeSingle<{ items: SharedListItem[] | null }>()
 
   if (error) return { error: error.message }
-  revalidatePath('/home/lists')
-  return { success: true }
+  if (!list) return { error: 'That list no longer exists.' }
+  const items = change(list.items ?? [])
+  if ('error' in items) return items
+  return patchRow('shared_lists', listId, { ...patch, items })
+}
+
+/** Rename a list and edit its items (one per line); unchanged lines keep their tick. */
+export async function updateSharedListAction(
+  id: string,
+  formData: FormData,
+): Promise<ActionResult> {
+  const name = str(formData, 'name')
+  if (!name) return { error: 'Please give the list a name.' }
+  const lines = parseLines(str(formData, 'items'))
+  return changeListItems(id, (items) => mergeListItems(items, lines), { name })
+}
+
+export async function addSharedListItemAction(id: string, text: string): Promise<ActionResult> {
+  const lines = parseLines(text)
+  if (lines.length === 0) return { error: 'Type something to add.' }
+  return changeListItems(id, (items) => [...items, ...mergeListItems([], lines)])
+}
+
+/** Tick or untick one item. */
+export async function setSharedListItemAction(
+  listId: string,
+  index: number,
+  text: string,
+  checked: boolean,
+): Promise<ActionResult> {
+  return changeListItems(listId, (items) => {
+    const at = locateItem(items, index, text)
+    if (at === -1) return { error: 'That item is no longer on the list.' }
+    return items.map((item, i) => (i === at ? { ...item, checked } : item))
+  })
+}
+
+export async function deleteSharedListAction(id: string): Promise<ActionResult> {
+  return softDelete('shared_lists', id)
 }
 
 // ── Shopping links ─────────────────────────────────────────────────────────────
 
+function linkRow(
+  formData: FormData,
+): { error: string } | { row: Record<string, string | null> } {
+  const label = str(formData, 'label')
+  if (!label) return { error: 'Please give the link a label.' }
+  const url = normaliseUrl(str(formData, 'url'))
+  if (!url) return { error: 'Please paste a web link, like https://example.com.' }
+  return {
+    row: { label, url, category: optStr(formData, 'category'), notes: optStr(formData, 'notes') },
+  }
+}
+
 export async function addShoppingLinkAction(formData: FormData): Promise<ActionResult> {
   const { householdId } = await requireHousehold()
+  const parsed = linkRow(formData)
+  if ('error' in parsed) return parsed
   const supabase = await createClient()
-
-  const label = str(formData, 'label')
-  const url = str(formData, 'url')
-  if (!label) return { error: 'Please give the link a label.' }
-  if (!url) return { error: 'Please paste a URL.' }
-
-  const { error } = await supabase.from('shopping_links').insert({
-    household_id: householdId,
-    label,
-    url,
-    category: optStr(formData, 'category'),
-    notes: optStr(formData, 'notes'),
-  })
+  const { error } = await supabase
+    .from('shopping_links')
+    .insert({ household_id: householdId, ...parsed.row })
   if (error) return { error: error.message }
-  revalidatePath('/home/shopping')
+  refresh()
   return { success: true }
+}
+
+export async function updateShoppingLinkAction(
+  id: string,
+  formData: FormData,
+): Promise<ActionResult> {
+  const parsed = linkRow(formData)
+  if ('error' in parsed) return parsed
+  return patchRow('shopping_links', id, parsed.row)
+}
+
+export async function deleteShoppingLinkAction(id: string): Promise<ActionResult> {
+  return softDelete('shopping_links', id)
 }

@@ -30,6 +30,7 @@ export function DriveCard({
 }) {
   const { showToast } = useShell()
   const [busy, setBusy] = useState(false)
+  const [confirming, setConfirming] = useState(false)
 
   // Surface the callback result (?drive=connected|error) as a toast once.
   useEffect(() => {
@@ -124,11 +125,11 @@ export function DriveCard({
         isOwner ? (
           <button
             type="button"
-            onClick={handleDisconnect}
+            onClick={() => (confirming ? void handleDisconnect() : setConfirming(true))}
             disabled={busy}
             className="mt-4 w-full rounded-[14px] border border-[#E8DFCE] bg-transparent px-4 py-2.5 text-[13px] font-semibold text-[#8a7163] transition-colors hover:bg-[#F2EBDF] disabled:opacity-50"
           >
-            {busy ? 'Disconnecting…' : 'Disconnect'}
+            {busy ? 'Disconnecting…' : confirming ? 'Tap again to disconnect' : 'Disconnect'}
           </button>
         ) : null
       ) : isOwner ? (

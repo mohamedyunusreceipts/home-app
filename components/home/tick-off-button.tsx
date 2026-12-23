@@ -1,58 +1,54 @@
 'use client'
 
-import { useState } from 'react'
+import { useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
+import { useShell } from '@/components/shell/shell-context'
+import { completeRecurringAction } from '@/app/(app)/home/actions'
+import { formatDate } from '@/components/home/format'
+import type { RecurringTable } from '@/components/home/map'
 
-export type TickOffResult =
-  | { error: string }
-  | { success: true; nextDue: string | null }
-
-/**
- * "Done" action for a recurring item (chore / cleaning task / maintenance
- * reminder). Calls the supplied server action, shows a small confirmation toast
- * (design spec §9.3 — "✓ Nice", no push), and refreshes the list. The action is
- * passed in so this one component serves all three entities.
- */
+/** "Done" for a chore, cleaning task or maintenance reminder. */
 export function TickOffButton({
+  table,
   id,
-  action,
+  name,
+  due,
 }: {
+  table: RecurringTable
   id: string
-  action: (id: string) => Promise<TickOffResult>
+  name: string
+  due: string | null
 }) {
   const router = useRouter()
-  const [pending, setPending] = useState(false)
-  const [toast, setToast] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const { showToast } = useShell()
+  const [pending, start] = useTransition()
 
-  async function handleClick() {
-    setPending(true)
-    setError(null)
-    setToast(null)
-    const result = await action(id)
-    setPending(false)
-    if ('error' in result) {
-      setError(result.error)
-      return
-    }
-    setToast(
-      result.nextDue ? '✓ Nice — next one scheduled' : '✓ Nice — done',
-    )
-    router.refresh()
+  function handleClick() {
+    start(async () => {
+      const result = await completeRecurringAction(table, id, due).catch(() => ({
+        error: 'That didn’t save. Check your connection.',
+      }))
+      if ('error' in result) {
+        showToast(result.error)
+        return
+      }
+      showToast(
+        result.nextDue ? `${name} done · next ${formatDate(result.nextDue)}` : `${name} done`,
+      )
+      router.refresh()
+    })
   }
 
   return (
-    <div className="flex items-center gap-2">
-      <Button size="sm" variant="outline" onClick={handleClick} disabled={pending}>
-        {pending ? 'Saving…' : 'Done'}
-      </Button>
-      {toast && <span className="text-sm text-sage-600">{toast}</span>}
-      {error && (
-        <span className="text-sm text-terracotta-700" role="alert">
-          {error}
-        </span>
-      )}
-    </div>
+    <Button
+      variant="outline"
+      onClick={handleClick}
+      disabled={pending}
+      aria-label={`Mark ${name} as done`}
+      className="h-11 px-4"
+    >
+      {pending ? 'Saving…' : 'Done'}
+    </Button>
   )
 }

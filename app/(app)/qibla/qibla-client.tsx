@@ -8,7 +8,10 @@ import {
   distanceToKaabaKm,
   compassPoint,
   normalizeDeg,
+  trueHeading,
 } from '@/lib/qibla/compute'
+
+import { magneticDeclination } from './actions'
 
 export interface QiblaLocation {
   latitude: number
@@ -16,7 +19,7 @@ export interface QiblaLocation {
   locationName: string
 }
 
-/** iOS exposes a true-north heading directly on the orientation event. */
+/** iOS exposes a compass heading (relative to magnetic north) on the event. */
 interface WebkitOrientationEvent extends DeviceOrientationEvent {
   webkitCompassHeading?: number
 }
@@ -27,6 +30,9 @@ interface DeviceOrientationEventStatic {
 }
 
 type Permission = 'idle' | 'granted' | 'denied' | 'unsupported'
+
+/** No reading after this long means there's no compass to read. */
+const SENSOR_WAIT_MS = 3000
 
 // ── SVG dial geometry ──────────────────────────────────────────────────────
 const SIZE = 280
@@ -39,14 +45,21 @@ function pointAt(angleDeg: number, radius: number): { x: number; y: number } {
   return { x: C + radius * Math.sin(a), y: C - radius * Math.cos(a) }
 }
 
-export function QiblaClient({ initial }: { initial: QiblaLocation }) {
+export function QiblaClient({
+  initial,
+  initialDeclination,
+}: {
+  initial: QiblaLocation
+  initialDeclination: number | null
+}) {
   const { showToast } = useShell()
 
   const [lat, setLat] = useState(initial.latitude)
   const [lng, setLng] = useState(initial.longitude)
   const [locationName, setLocationName] = useState(initial.locationName)
 
-  const [heading, setHeading] = useState<number | null>(null)
+  const [declination, setDeclination] = useState(initialDeclination)
+  const [magnetic, setMagnetic] = useState<number | null>(null)
   const [permission, setPermission] = useState<Permission>('idle')
   const wasAligned = useRef(false)
 
@@ -54,6 +67,9 @@ export function QiblaClient({ initial }: { initial: QiblaLocation }) {
   const distanceKm = useMemo(() => distanceToKaabaKm(lat, lng), [lat, lng])
   const point = useMemo(() => compassPoint(bearing), [bearing])
 
+  // Phones report magnetic north; without the local correction we'd be far off,
+  // so don't show a live reading until we have it.
+  const heading = magnetic != null && declination != null ? trueHeading(magnetic, declination) : null
   const isLive = heading != null
   // Clockwise offset from where the phone points to the Qibla.
   const delta = normalizeDeg(bearing - (heading ?? 0))
@@ -76,21 +92,26 @@ export function QiblaClient({ initial }: { initial: QiblaLocation }) {
   // inside the async event handler, never synchronously in the effect body.
   useEffect(() => {
     if (permission !== 'granted') return
+    const giveUp = setTimeout(() => setPermission('unsupported'), SENSOR_WAIT_MS)
 
     function handle(event: DeviceOrientationEvent) {
       const e = event as WebkitOrientationEvent
       let h: number | null = null
       if (typeof e.webkitCompassHeading === 'number') {
-        h = e.webkitCompassHeading // iOS: already true-north, clockwise
+        h = e.webkitCompassHeading // iOS: clockwise from magnetic north
       } else if (e.absolute && e.alpha != null) {
         h = 360 - e.alpha // Android absolute: alpha is counter-clockwise
       }
-      if (h != null && !Number.isNaN(h)) setHeading(normalizeDeg(h))
+      if (h != null && !Number.isNaN(h)) {
+        clearTimeout(giveUp)
+        setMagnetic(normalizeDeg(h))
+      }
     }
 
     window.addEventListener('deviceorientationabsolute', handle, true)
     window.addEventListener('deviceorientation', handle, true)
     return () => {
+      clearTimeout(giveUp)
       window.removeEventListener('deviceorientationabsolute', handle, true)
       window.removeEventListener('deviceorientation', handle, true)
     }
@@ -123,6 +144,10 @@ export function QiblaClient({ initial }: { initial: QiblaLocation }) {
     }
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        setDeclination(null)
+        magneticDeclination(pos.coords.latitude, pos.coords.longitude)
+          .then(setDeclination)
+          .catch(() => showToast('Could not get the compass correction. Check your connection.'))
         setLat(pos.coords.latitude)
         setLng(pos.coords.longitude)
         setLocationName('My location')
@@ -257,6 +282,13 @@ export function QiblaClient({ initial }: { initial: QiblaLocation }) {
           )}
         </div>
 
+        {declination != null ? (
+          <p className="mt-2 text-center text-[13px] text-[#6B5547]">
+            Using a hand-held compass? The Qibla is at{' '}
+            <strong>{Math.round(normalizeDeg(bearing - declination))}°</strong> on it.
+          </p>
+        ) : null}
+
         {/* Compass enable / status. */}
         {!isLive ? (
           <button
@@ -265,9 +297,9 @@ export function QiblaClient({ initial }: { initial: QiblaLocation }) {
             className="mt-3 w-full rounded-full bg-terracotta-400 px-4 py-3 text-[15px] font-semibold text-cream-50 shadow-sm transition-colors hover:bg-terracotta-500"
           >
             {permission === 'denied'
-              ? 'Compass blocked — tap to retry'
+              ? 'Compass blocked. Reopen the app to try again'
               : permission === 'unsupported'
-                ? 'No compass on this device'
+                ? 'No compass found. Tap to try again'
                 : 'Enable live compass'}
           </button>
         ) : null}
@@ -314,8 +346,8 @@ export function QiblaClient({ initial }: { initial: QiblaLocation }) {
           <Link href="/salaah" className="font-semibold text-sage-600 hover:underline">
             Salaah location
           </Link>{' '}
-          by default. For the live compass, hold your phone flat and away from
-          metal or magnets. Heading may be off by a few degrees.
+          by default. Hold your phone flat and away from metal, cases with magnets and cars. If the
+          needle wanders, move the phone in a figure of eight.
         </p>
       </section>
     </div>

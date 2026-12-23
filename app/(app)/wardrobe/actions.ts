@@ -93,18 +93,20 @@ export async function saveItemAction(formData: FormData): Promise<ActionResult> 
   redirect('/wardrobe')
 }
 
-/** Soft-delete one of the caller's own items. */
-export async function deleteItemAction(formData: FormData): Promise<void> {
+/** Soft-delete one of the caller's own items, then return to the wardrobe. */
+export async function deleteItemAction(formData: FormData): Promise<ActionResult> {
   const { user } = await requireHousehold()
   const id = str(formData, 'id')
-  if (!id) return
+  if (!id) return { error: 'Missing item id.' }
   const supabase = await createClient()
-  await supabase
+  const { error } = await supabase
     .from('wardrobe_items')
     .update({ deleted_at: new Date().toISOString() })
     .eq('id', id)
     .eq('owner_user_id', user.id)
+  if (error) return { error: error.message }
   revalidatePath('/wardrobe')
+  redirect('/wardrobe')
 }
 
 /**
@@ -155,17 +157,19 @@ export async function saveOutfitAction(formData: FormData): Promise<ActionResult
 }
 
 /** Soft-delete one of the caller's own outfits. */
-export async function deleteOutfitAction(formData: FormData): Promise<void> {
+export async function deleteOutfitAction(formData: FormData): Promise<ActionResult> {
   const { user } = await requireHousehold()
   const id = str(formData, 'id')
-  if (!id) return
+  if (!id) return { error: 'Missing outfit id.' }
   const supabase = await createClient()
-  await supabase
+  const { error } = await supabase
     .from('outfits')
     .update({ deleted_at: new Date().toISOString() })
     .eq('id', id)
     .eq('owner_user_id', user.id)
+  if (error) return { error: error.message }
   revalidatePath('/wardrobe/occasions')
+  return { success: true }
 }
 
 /** Upsert the caller's per-user sizes + style notes (own row only). */

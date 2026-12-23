@@ -1,9 +1,9 @@
 import { Card, CardContent } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
+import { ScreenHeader } from '@/components/shell/screen-header'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
 import { WardrobeTabs } from '@/components/wardrobe/tabs'
-import { deleteOutfitAction } from '@/app/(app)/wardrobe/actions'
+import { DeleteOutfitButton } from '@/components/wardrobe/delete-buttons'
 import { formatDate } from '@/components/wardrobe/format'
 import { OUTFIT_COLUMNS, type OutfitRow } from '@/components/wardrobe/types'
 
@@ -34,10 +34,12 @@ export default async function OccasionOutfitsPage() {
   }
 
   return (
-    <main className="min-h-screen p-8 pb-28">
+    <main className="min-h-screen px-[22px] pt-2 pb-[120px]">
       <div className="mx-auto max-w-3xl space-y-6">
-        <h1 className="font-serif text-3xl text-terracotta-700">Occasion outfits</h1>
-        <WardrobeTabs active="/wardrobe/occasions" />
+        <div>
+          <ScreenHeader title="Saved outfits" backHref="/wardrobe" backLabel="Back to Wardrobe" />
+          <WardrobeTabs active="/wardrobe/occasions" />
+        </div>
 
         {rows.length === 0 ? (
           <Card>
@@ -61,12 +63,7 @@ export default async function OccasionOutfitsPage() {
                         {o.item_ids.length} item{o.item_ids.length === 1 ? '' : 's'} ·
                         saved {formatDate(o.saved_at)}
                       </p>
-                      <form action={deleteOutfitAction}>
-                        <input type="hidden" name="id" value={o.id} />
-                        <Button type="submit" variant="outline">
-                          Delete
-                        </Button>
-                      </form>
+                      <DeleteOutfitButton id={o.id} name={o.name} />
                     </CardContent>
                   </Card>
                 ))}

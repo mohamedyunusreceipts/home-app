@@ -76,4 +76,6 @@ export type ExpiringEntry = {
   label: string
   detail: string
   date: string
+  /** Shown once the date has passed; defaults to "Expired". */
+  pastLabel?: string
 }

@@ -1,8 +1,7 @@
-import Link from 'next/link'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
+import { ScreenHeader } from '@/components/shell/screen-header'
 import { ContactsManager } from '@/components/calendar/contacts-manager'
 import type { ContactRow } from '@/components/calendar/types'
 
@@ -19,16 +18,9 @@ export default async function BirthdaysPage() {
     .returns<ContactRow[]>()
 
   return (
-    <main className="min-h-screen p-4 sm:p-8">
-      <div className="mx-auto max-w-3xl space-y-6">
-        <header className="flex items-center justify-between">
-          <h1 className="font-serif text-3xl text-terracotta-700">Birthdays &amp; contacts</h1>
-          <Link href="/calendar">
-            <Button variant="outline" size="sm">
-              Back to calendar
-            </Button>
-          </Link>
-        </header>
+    <main className="min-h-screen px-[22px] pt-2 pb-[120px]">
+      <div className="mx-auto max-w-3xl">
+        <ScreenHeader title="Birthdays" backHref="/calendar" backLabel="Back to Calendar" />
 
         <Card>
           <CardHeader>

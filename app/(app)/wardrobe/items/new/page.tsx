@@ -1,6 +1,5 @@
-import Link from 'next/link'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
+import { ScreenHeader } from '@/components/shell/screen-header'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { ItemForm, type ItemDefaults } from '@/components/wardrobe/item-form'
 
@@ -21,14 +20,9 @@ export default async function NewItemPage() {
   const { user } = await requireHousehold()
 
   return (
-    <main className="min-h-screen p-8 pb-28">
-      <div className="mx-auto max-w-2xl space-y-6">
-        <header className="flex items-center justify-between">
-          <h1 className="font-serif text-3xl text-terracotta-700">Add an item</h1>
-          <Link href="/wardrobe">
-            <Button variant="outline">Back</Button>
-          </Link>
-        </header>
+    <main className="min-h-screen px-[22px] pt-2 pb-[120px]">
+      <div className="mx-auto max-w-2xl">
+        <ScreenHeader title="Add an item" backHref="/wardrobe" backLabel="Back to Wardrobe" />
 
         <Card>
           <CardHeader>

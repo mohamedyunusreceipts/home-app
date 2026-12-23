@@ -24,18 +24,16 @@ export interface CalendarEventRow {
   link: string | null
 }
 
-/** A manual calendar_events row. */
+/** A stored calendar_events row. For all-day events `end` is the last day
+ *  (inclusive), unlike CalendarEventRow where it is exclusive. */
 export interface ManualEventRow {
   id: string
-  household_id: string
   title: string
   start: string
   end: string | null
   all_day: boolean
   location: string | null
   notes: string | null
-  color: string | null
-  created_by: string | null
 }
 
 /** A contacts row (birthdays source). */

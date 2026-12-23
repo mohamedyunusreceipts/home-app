@@ -21,13 +21,54 @@ self.addEventListener('push', function (event) {
 
   var options = {
     body: payload.body || '',
-    icon: '/icon-192.png',
-    badge: '/icon-192.png',
+    icon: '/icon',
+    badge: '/badge.png',
     tag: payload.tag,
     data: { url: url },
   }
 
-  event.waitUntil(self.registration.showNotification(title, options))
+  event.waitUntil(
+    self.registration.showNotification(title, options).then(function () {
+      return confirmReceipt()
+    }),
+  )
+})
+
+/** Tell the server the push arrived. Best effort: never let it affect the alert. */
+function confirmReceipt() {
+  return self.registration.pushManager
+    .getSubscription()
+    .then(function (sub) {
+      return sub ? post('/api/push/received', { endpoint: sub.endpoint }) : undefined
+    })
+    .catch(function () {})
+}
+
+function post(url, body) {
+  return fetch(url, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+// Browsers replace subscriptions from time to time. Without this, the old one
+// just stops working and notifications silently end.
+self.addEventListener('pushsubscriptionchange', function (event) {
+  var old = event.oldSubscription
+  var ready = event.newSubscription
+    ? Promise.resolve(event.newSubscription)
+    : self.registration.pushManager.subscribe(
+        (old && old.options) || { userVisibleOnly: true },
+      )
+  event.waitUntil(
+    ready
+      .then(function (sub) {
+        return post('/api/push/subscribe', sub.toJSON())
+      })
+      .catch(function () {}), // the app repairs it the next time it is opened
+  )
 })
 
 self.addEventListener('notificationclick', function (event) {

@@ -85,17 +85,20 @@ export async function upsertTripAction(formData: FormData): Promise<TripResult> 
   return { success: true, tripId: data.id }
 }
 
-/** Soft-delete a trip. */
-export async function deleteTripAction(formData: FormData): Promise<void> {
+/** Soft-delete a trip, then return to the trip list. */
+export async function deleteTripAction(
+  formData: FormData,
+): Promise<{ error: string } | { success: true }> {
   const { householdId } = await requireHousehold()
   const supabase = await createClient()
   const id = str(formData, 'id')
-  if (!id) return
-  await supabase
+  if (!id) return { error: 'Missing trip id.' }
+  const { error } = await supabase
     .from('trips')
     .update({ deleted_at: new Date().toISOString() })
     .eq('id', id)
     .eq('household_id', householdId)
+  if (error) return { error: error.message }
   revalidatePath('/travel')
   redirect('/travel')
 }

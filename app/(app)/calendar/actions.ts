@@ -45,13 +45,14 @@ export async function saveEventAction(formData: FormData): Promise<ActionResult>
   const endRaw = str(formData, 'end')
   const location = optStr(formData, 'location')
   const notes = optStr(formData, 'notes')
-  const color = optStr(formData, 'color')
 
   if (!title) return { error: 'Please give the event a title.' }
 
   const start = toIso(startRaw, allDay)
   if (!start) return { error: 'Please choose a valid start date and time.' }
 
+  // For all-day events `end` is stored as the last day itself (inclusive); the
+  // v_calendar_all view turns it into the exclusive end that readers expect.
   let end: string | null = null
   if (endRaw) {
     end = toIso(endRaw, allDay)
@@ -67,7 +68,6 @@ export async function saveEventAction(formData: FormData): Promise<ActionResult>
     all_day: allDay,
     location,
     notes,
-    color,
   }
 
   if (id) {
@@ -160,6 +160,7 @@ export async function saveContactAction(formData: FormData): Promise<ActionResul
   }
 
   revalidatePath('/calendar/birthdays')
+  revalidatePath('/calendar')
   return { success: true }
 }
 
@@ -178,5 +179,6 @@ export async function deleteContactAction(formData: FormData): Promise<ActionRes
   if (error) return { error: error.message }
 
   revalidatePath('/calendar/birthdays')
+  revalidatePath('/calendar')
   return { success: true }
 }

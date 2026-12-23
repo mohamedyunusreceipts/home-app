@@ -16,12 +16,19 @@ export function UploadField({
   module = 'Documents',
   subcategory,
   disabled,
+  initialDriveFileId,
+  onUploadingChange,
 }: {
   module?: string
   subcategory?: string
   disabled?: boolean
+  /** File already attached to the record being edited. */
+  initialDriveFileId?: string | null
+  /** Lets the form hold back Save until the upload has finished. */
+  onUploadingChange?: (uploading: boolean) => void
 }) {
-  const [driveFileId, setDriveFileId] = useState('')
+  const initial = initialDriveFileId ?? ''
+  const [driveFileId, setDriveFileId] = useState(initial)
   const [status, setStatus] = useState<
     'idle' | 'uploading' | 'done' | 'not_connected' | 'error'
   >('idle')
@@ -32,7 +39,9 @@ export function UploadField({
     if (!file) return
     setFileName(file.name)
     setStatus('uploading')
-    setDriveFileId('')
+    onUploadingChange?.(true)
+    // If this upload fails, the record keeps the file it already had.
+    setDriveFileId(initial)
 
     const body = new FormData()
     body.set('file', file)
@@ -58,13 +67,16 @@ export function UploadField({
       }
     } catch {
       setStatus('error')
+    } finally {
+      onUploadingChange?.(false)
     }
   }
 
   return (
     <div className="space-y-2">
       <label className="block text-sm font-medium text-sage-800">
-        Attach file <span className="text-sage-500">(optional)</span>
+        {initial ? 'Replace attached file' : 'Attach file'}{' '}
+        <span className="text-sage-500">(optional)</span>
       </label>
       <input
         type="file"
@@ -89,7 +101,9 @@ export function UploadField({
       )}
       {status === 'error' && (
         <p className="text-xs text-terracotta-700">
-          That upload did not work. You can still save the entry without a file.
+          That upload did not work. {initial
+            ? 'The file already attached has been kept.'
+            : 'You can still save the entry without a file.'}
         </p>
       )}
     </div>

@@ -4,7 +4,8 @@ import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { generateOutfit, type GenItem } from './outfit-gen'
-import { saveOutfitAction, type ActionResult } from '@/app/(app)/wardrobe/actions'
+import { useAction } from '@/components/calendar/action-ui'
+import { saveOutfitAction } from '@/app/(app)/wardrobe/actions'
 import { CATEGORY_LABELS } from './format'
 
 const inputClass =
@@ -15,7 +16,7 @@ type DisplayItem = GenItem & { label: string }
 /**
  * Client-side outfit generator UI. Runs the PURE deterministic generator
  * (components/wardrobe/outfit-gen) — re-roll bumps a seed (no Math.random).
- * The `excludeIds` prop lets a parent exclude items already packed for a trip.
+ * The `excludeIds` prop lets a parent exclude items.
  */
 export function GeneratorClient({
   items,
@@ -29,8 +30,9 @@ export function GeneratorClient({
   const [occasion, setOccasion] = useState('')
   const [season, setSeason] = useState('')
   const [seed, setSeed] = useState(0)
-  const [saveMsg, setSaveMsg] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const { pending: saving, error: saveError, run } = useAction()
+  const saveMsg = saveError ?? (saved ? 'Outfit saved. You can find it under Saved.' : null)
 
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items])
 
@@ -44,14 +46,20 @@ export function GeneratorClient({
     [items, occasion, season, seed, excludeIds],
   )
 
-  async function handleSave(formData: FormData) {
-    setSaving(true)
-    setSaveMsg(null)
+  function handleSave(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const form = e.currentTarget
+    const formData = new FormData(form)
+    setSaved(false)
     outfit.itemIds.forEach((id) => formData.append('item_ids', id))
     if (occasion) formData.set('occasion', occasion)
-    const result: ActionResult = await saveOutfitAction(formData)
-    setSaving(false)
-    setSaveMsg('error' in result ? result.error : 'Outfit saved.')
+    run(
+      () => saveOutfitAction(formData),
+      () => {
+        form.reset()
+        setSaved(true)
+      },
+    )
   }
 
   return (
@@ -107,7 +115,7 @@ export function GeneratorClient({
           {outfit.itemIds.length === 0 ? (
             <p className="text-sage-700">
               {packingMode
-                ? 'No eligible items — everything matching is either in the wash or already packed.'
+                ? 'No eligible items — everything matching is in the wash.'
                 : 'No items match these filters yet. Add more clothes or loosen the occasion / season.'}
             </p>
           ) : (
@@ -140,7 +148,7 @@ export function GeneratorClient({
       </Card>
 
       {outfit.itemIds.length > 0 && (
-        <form action={handleSave} className="flex flex-wrap items-end gap-2">
+        <form onSubmit={handleSave} className="flex flex-wrap items-end gap-2">
           <div className="space-y-2">
             <label htmlFor="outfit-name" className="block text-sm font-medium text-sage-800">
               Save as

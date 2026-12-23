@@ -1,8 +1,6 @@
 import { type NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
-import { env } from '@/lib/env'
 import { sendPushToUser } from '@/lib/notifications/push'
-import { createNotification } from '@/lib/notifications'
+import { adminClient, wantsTopic } from '@/lib/notifications/notify'
 import {
   computePrayerTimes,
   NOTIFIABLE_PRAYERS,
@@ -19,8 +17,10 @@ import {
  * For every household with push enabled it computes today's times in that
  * household's own timezone/coords/method/madhab, and for each enabled prayer
  * whose time just passed (within the last ~6 minutes) it fans a push out to
- * every member — exactly once, deduped via the salaah_notify_log unique
- * constraint so concurrent/overlapping runs never double-send.
+ * every member, deduped via the salaah_notify_log unique constraint so
+ * overlapping runs never double-send. If no device could be reached the claim is
+ * released, and the next minute tries again while the prayer is still in window.
+ * Prayer alerts are push-only: five a day would bury everything else in the inbox.
  */
 
 export const runtime = 'nodejs'
@@ -30,6 +30,9 @@ export const dynamic = 'force-dynamic'
 // window tolerates minute-granularity cron jitter and brief outages without
 // re-firing already-logged prayers (the log dedupes those).
 const WINDOW_MS = 6 * 60 * 1000
+
+/** A prayer alert that arrives half an hour late is worse than none. */
+const TTL_SECONDS = 30 * 60
 
 const PRAYER_LABEL: Record<NotifiablePrayer, string> = {
   fajr: 'Fajr',
@@ -71,9 +74,7 @@ async function handle(request: NextRequest): Promise<Response> {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  const supabase = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  })
+  const supabase = adminClient()
 
   const { data: rows, error } = await supabase
     .from('salaah_settings')
@@ -137,25 +138,37 @@ async function handle(request: NextRequest): Promise<Response> {
           .returns<{ user_id: string }[]>()
 
         const label = PRAYER_LABEL[prayer]
+        let attempted = 0
+        let delivered = 0
         for (const m of members ?? []) {
           try {
-            await sendPushToUser(supabase, m.user_id, {
-              title: label,
-              body: `It's time for ${label}`,
-              link: '/salaah',
-              tag: `salaah-${prayer}-${prayerDate}`,
-            })
-            await createNotification(supabase, {
-              householdId: row.household_id,
-              userId: m.user_id,
-              kind: 'salaah',
-              title: label,
-              body: `It's time for ${label}`,
-              link: '/salaah',
-            })
+            if (!(await wantsTopic(supabase, m.user_id, 'salaah'))) continue
+            const result = await sendPushToUser(
+              supabase,
+              m.user_id,
+              {
+                title: label,
+                body: `It's time for ${label}`,
+                link: '/salaah',
+                tag: `salaah-${prayer}-${prayerDate}`,
+              },
+              { ttl: TTL_SECONDS },
+            )
+            attempted += result.attempted
+            delivered += result.sent
           } catch (memberErr) {
+            attempted += 1
             console.error('[cron/salaah] member notify failed:', memberErr)
           }
+        }
+        if (attempted > 0 && delivered === 0) {
+          await supabase
+            .from('salaah_notify_log')
+            .delete()
+            .eq('household_id', row.household_id)
+            .eq('prayer_date', prayerDate)
+            .eq('prayer', prayer)
+          continue
         }
         sent += 1
       }

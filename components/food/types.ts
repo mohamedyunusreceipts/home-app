@@ -1,6 +1,8 @@
 // DB row shapes for the Food module (snake_case, as returned from Supabase).
 // Kept inside components/food to stay within this workstream's scope.
 
+import { todayKey } from '@/lib/today'
+
 export type MealSlot = 'breakfast' | 'lunch' | 'dinner'
 export const MEAL_SLOTS: readonly MealSlot[] = ['breakfast', 'lunch', 'dinner']
 
@@ -67,21 +69,30 @@ export type LeftoverRow = {
   from_recipe_id: string | null
 }
 
-/** Compute the ISO date (YYYY-MM-DD) of Monday for the week containing `ref`. */
-export function startOfWeek(ref = new Date()): string {
-  const d = new Date(Date.UTC(ref.getFullYear(), ref.getMonth(), ref.getDate()))
-  const day = d.getUTCDay() // 0 = Sun … 6 = Sat
-  const diff = (day + 6) % 7 // days since Monday
-  d.setUTCDate(d.getUTCDate() - diff)
+/** A real calendar date written YYYY-MM-DD. */
+export function isDate(value: string): boolean {
+  const ms = /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(`${value}T00:00:00Z`) : NaN
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === value
+}
+
+/** `iso` moved by whole days. */
+export function addDays(iso: string, days: number): string {
+  const d = new Date(`${iso}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + days)
   return d.toISOString().slice(0, 10)
+}
+
+/** Monday of the week containing the date `iso`. */
+export function mondayOf(iso: string): string {
+  return addDays(iso, -((new Date(`${iso}T00:00:00Z`).getUTCDay() + 6) % 7))
+}
+
+/** Monday (YYYY-MM-DD) of the South African week containing `ref`. */
+export function startOfWeek(ref = new Date()): string {
+  return mondayOf(todayKey(ref))
 }
 
 /** The seven ISO dates of the week starting at `mondayIso`. */
 export function weekDates(mondayIso: string): string[] {
-  const base = new Date(`${mondayIso}T00:00:00Z`)
-  return Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(base)
-    d.setUTCDate(d.getUTCDate() + i)
-    return d.toISOString().slice(0, 10)
-  })
+  return Array.from({ length: 7 }, (_, i) => addDays(mondayIso, i))
 }

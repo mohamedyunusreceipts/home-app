@@ -2,7 +2,8 @@
 // and pure tick-off logic. Kept inside components/home to stay within the
 // module's scope (no cross-module imports, per design spec §3.2).
 
-import { nextOccurrence } from '@/lib/rrule'
+import { nextDueDate } from '@/components/home/next-due'
+import { todayKey } from '@/lib/today'
 
 /** A single checklist item inside a shared_lists.items jsonb array. */
 export type SharedListItem = {
@@ -22,8 +23,8 @@ export type ChoreRow = {
   last_done_by: string | null
 }
 
-/** Shape of a `cleaning_tasks` row — identical columns to chores by design. */
-export type CleaningTaskRow = ChoreRow
+/** Tables that tick off the same way. */
+export type RecurringTable = 'chores' | 'cleaning_tasks' | 'maintenance_reminders'
 
 /** Shape of a `maintenance_reminders` row. */
 export type MaintenanceReminderRow = {
@@ -81,8 +82,8 @@ export type TickOffPatch = {
 /**
  * Pure tick-off computation shared by chores, cleaning_tasks and
  * maintenance_reminders (design spec §9.3). Stamps the "done" timestamp and the
- * actor, and — when the item carries an RRULE — advances next_due to the next
- * occurrence strictly after `now` via lib/rrule.
+ * actor, and — when the item carries an RRULE — advances next_due from the
+ * current due date to the first occurrence after today.
  *
  * Returns only the column patch; the caller is responsible for persistence and
  * for scoping the update to the household. Never throws on a bad rule: an
@@ -92,23 +93,20 @@ export function computeTickOff(
   recurrenceRrule: string | null | undefined,
   userId: string | null,
   now: Date = new Date(),
+  currentDue: string | null = null,
 ): TickOffPatch {
-  let nextDue: string | null = null
-  if (recurrenceRrule && recurrenceRrule.trim() !== '') {
-    try {
-      const next = nextOccurrence(recurrenceRrule, now)
-      if (next) {
-        // next_due is a date-only column; take the UTC calendar date (lib/rrule
-        // returns occurrence components as UTC wall-clock — see its module docs).
-        nextDue = next.toISOString().slice(0, 10)
-      }
-    } catch {
-      nextDue = null
-    }
-  }
   return {
     last_done_at: now.toISOString(),
     last_done_by: userId,
-    next_due: nextDue,
+    next_due: nextDueDate(recurrenceRrule, currentDue, todayKey(now)),
   }
+}
+
+/** A one-off item that has been ticked off: nothing left to do. */
+export function isFinished(row: {
+  recurrence_rrule: string | null
+  next_due: string | null
+  last_done_at: string | null
+}): boolean {
+  return !row.recurrence_rrule && !row.next_due && row.last_done_at != null
 }

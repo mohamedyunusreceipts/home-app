@@ -1,71 +1,46 @@
-import Link from 'next/link'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
+import { ScreenHeader } from '@/components/shell/screen-header'
+import { LinkRow, Page, Panel } from '@/components/money/blocks'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
-import { SetupForm, type BondDefaults } from './setup-form'
-import type { MortgageRow } from '@/components/mortgage/map'
-
-const emptyDefaults: BondDefaults = {
-  lender: '',
-  accountRef: '',
-  startDate: '',
-  originalPrincipal: '',
-  termMonths: '',
-  contractualInstalment: '',
-  currentAnnualRate: '',
-  rateIsPrimeLinked: false,
-  primeDelta: '',
-}
+import { loadHouseholdFinance } from '@/lib/household-finance'
+import { SetupForm } from './setup-form'
 
 export default async function MortgageSetupPage() {
-  const { householdId } = await requireHousehold()
-  const supabase = await createClient()
-
-  const { data: mortgage } = await supabase
-    .from('mortgages')
-    .select(
-      'id, household_id, lender, account_ref, original_principal, start_date, term_months, contractual_instalment, current_annual_rate, rate_is_prime_linked, prime_delta',
-    )
-    .eq('household_id', householdId)
-    .maybeSingle<MortgageRow>()
-
-  const defaults: BondDefaults = mortgage
-    ? {
-        lender: mortgage.lender ?? '',
-        accountRef: mortgage.account_ref ?? '',
-        // start_date may come back as a full timestamp; trim to YYYY-MM-DD for the date input.
-        startDate: mortgage.start_date?.slice(0, 10) ?? '',
-        originalPrincipal: String(mortgage.original_principal ?? ''),
-        termMonths: String(mortgage.term_months ?? ''),
-        contractualInstalment: String(mortgage.contractual_instalment ?? ''),
-        currentAnnualRate: String(mortgage.current_annual_rate ?? ''),
-        rateIsPrimeLinked: Boolean(mortgage.rate_is_prime_linked),
-        primeDelta: mortgage.prime_delta == null ? '' : String(mortgage.prime_delta),
-      }
-    : emptyDefaults
-
+  const { user, householdId } = await requireHousehold()
+  const f = await loadHouseholdFinance(await createClient(), householdId, user.id)
+  const b = f.bond
   return (
-    <main className="min-h-screen p-8 pb-[120px]">
-      <div className="mx-auto max-w-2xl space-y-6">
-        <header className="flex items-center justify-between">
-          <h1 className="font-serif text-3xl text-terracotta-700">
-            {mortgage ? 'Edit your bond' : 'Set up your bond'}
-          </h1>
-          <Link href="/mortgage">
-            <Button variant="outline">Back</Button>
-          </Link>
-        </header>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="font-serif text-terracotta-700">Bond details</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <SetupForm defaults={defaults} />
-          </CardContent>
-        </Card>
-      </div>
-    </main>
+    <Page>
+      <ScreenHeader title={b ? 'Bond details' : 'Set up your bond'} backHref="/mortgage" backLabel="Back to Bond" />
+      <Panel>
+        <SetupForm
+          names={{ a: f.a.name, b: f.b.name }}
+          bond={
+            b
+              ? {
+                  lender: b.lender,
+                  accountRef: b.accountRef,
+                  propertyName: b.propertyName,
+                  purchasePrice: b.purchasePrice,
+                  principal: b.principal,
+                  startMonth: b.startDate.slice(0, 7),
+                  years: b.termMonths / 12,
+                  primeLinked: b.primeLinked,
+                  prime: b.startPrime ?? b.startRate - b.primeDelta,
+                  margin: b.primeDelta,
+                  rate: b.startRate,
+                  adminFee: b.adminFee,
+                  paidFrom: b.paidFrom,
+                  extraMode: b.extraMode,
+                  accessRule: b.accessRule,
+                  recurringExtraA: b.recurringExtraA,
+                  recurringExtraB: b.recurringExtraB,
+                }
+              : null
+          }
+        />
+      </Panel>
+      <LinkRow href="/money/split" label="How you split costs" note={`${f.a.name} ${Math.round(f.ruleA * 100)}% · ${f.b.name} ${100 - Math.round(f.ruleA * 100)}%`} />
+    </Page>
   )
 }

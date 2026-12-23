@@ -7,6 +7,8 @@
 // This module is intentionally dependency-free and unit-tested so the same logic
 // can back both the per-trip pages and the global dashboard Trip-countdown card.
 
+import { todayKey } from '@/lib/today'
+
 /** Minimal trip shape the countdown needs. Maps from a `trips` DB row. */
 export interface CountdownTrip {
   name: string
@@ -42,8 +44,9 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000
  * Return the countdown to the next eligible trip, or null when none qualifies.
  *
  * "Next" = smallest startDate strictly after `now`, among trips whose status is
- * 'planning' or 'booked'. Day counts are computed on UTC day boundaries so a trip
- * starting "tomorrow" reads as 1 day regardless of the time of day `now` falls on.
+ * 'planning' or 'booked'. Days are counted between calendar dates, with "today"
+ * taken in South African time, so a trip starting "tomorrow" reads as 1 day
+ * regardless of the time of day `now` falls on.
  *
  * @param trips the candidate trips
  * @param now   the reference instant (defaults to the current time)
@@ -52,7 +55,7 @@ export function nextTripCountdown(
   trips: readonly CountdownTrip[],
   now: Date = new Date(),
 ): Countdown | null {
-  const nowDay = startOfUtcDay(now.toISOString())
+  const nowDay = startOfUtcDay(todayKey(now))
   if (nowDay == null) return null
 
   let best: { trip: CountdownTrip; startMs: number } | null = null

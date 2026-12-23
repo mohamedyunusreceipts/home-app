@@ -2,8 +2,7 @@
 
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
-import { createNotification } from '@/lib/notifications'
-import { sendPushToUser } from '@/lib/notifications/push'
+import { adminClient, notifyUser } from '@/lib/notifications/notify'
 import { buildRrule } from '@/lib/rrule'
 import { computeOutstanding, type SettlementRow } from '@/components/money/settlement'
 import { round2 } from '@/components/money/split'
@@ -76,7 +75,7 @@ async function loadBalanceInputs(supabase: SupabaseClient, householdId: string) 
 export async function recordSettlementAction(
   formData: FormData,
 ): Promise<SettlementActionResult> {
-  const { householdId } = await requireHousehold()
+  const { user, householdId } = await requireHousehold()
   const supabase = await createClient()
 
   const amount = num(formData, 'amount')
@@ -97,6 +96,10 @@ export async function recordSettlementAction(
   const fromUserId = balance.owerId
   const toUserId = balance.owedId
 
+  if (amount > balance.outstanding + 0.005) {
+    return { error: `That's more than the ${formatZar(balance.outstanding)} still owed.` }
+  }
+
   const { error: insertError } = await supabase.from('settlements').insert({
     household_id: householdId,
     from_user_id: fromUserId,
@@ -109,42 +112,20 @@ export async function recordSettlementAction(
 
   // Remaining after this repayment (floored at 0 for messaging purposes).
   const remaining = Math.max(0, round2(balance.outstanding - amount))
-  const payerName = displayName(fromUserId, members) // don't personalise as "You" for the recipient
-
-  // Notify the person owed. Failures here must not fail the recorded repayment.
+  // Tell whoever didn't record it. Failures must not undo the saved repayment.
+  const other = user.id === toUserId ? fromUserId : toUserId
+  const done = `${formatZar(amount)}${remaining <= 0 ? ". You're all settled up." : `, ${formatZar(remaining)} left.`}`
+  const actor = displayName(user.id, members)
   try {
-    if (remaining <= 0) {
-      await createNotification(supabase, {
-        householdId,
-        userId: toUserId,
-        kind: 'settlement',
-        title: 'All square ✓',
-        body: `${payerName} paid you ${formatZar(amount)} — you're all settled up.`,
-        link: '/money/who-owes-who',
-      })
-      await sendPushToUser(supabase, toUserId, {
-        title: 'All square ✓',
-        body: `${payerName} paid you ${formatZar(amount)} — you're all settled up.`,
-        link: '/money/who-owes-who',
-        tag: 'settlement-square',
-      })
-    } else {
-      const body = `${payerName} paid you ${formatZar(amount)} — ${formatZar(remaining)} left.`
-      await createNotification(supabase, {
-        householdId,
-        userId: toUserId,
-        kind: 'settlement',
-        title: 'Repayment received',
-        body,
-        link: '/money/who-owes-who',
-      })
-      await sendPushToUser(supabase, toUserId, {
-        title: 'Repayment received',
-        body,
-        link: '/money/who-owes-who',
-        tag: 'settlement-repayment',
-      })
-    }
+    await notifyUser(adminClient(), {
+      householdId,
+      userId: other,
+      topic: 'money',
+      title: remaining <= 0 ? 'All square ✓' : 'Repayment logged',
+      body: user.id === toUserId ? `${actor} logged that you paid ${done}` : `${actor} paid you ${done}`,
+      link: '/money/who-owes-who',
+      tag: `repayment-${Date.now()}`,
+    })
   } catch (notifyErr) {
     console.error('[settlements] notify failed:', notifyErr)
   }

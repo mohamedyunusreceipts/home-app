@@ -1,11 +1,10 @@
-import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
+import { ScreenHeader } from '@/components/shell/screen-header'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
 import { ItemForm, type ItemDefaults } from '@/components/wardrobe/item-form'
-import { deleteItemAction } from '@/app/(app)/wardrobe/actions'
+import { DeleteItemButton } from '@/components/wardrobe/delete-buttons'
 import { ITEM_COLUMNS, type WardrobeItemRow } from '@/components/wardrobe/types'
 
 export default async function EditItemPage({
@@ -43,14 +42,9 @@ export default async function EditItemPage({
   }
 
   return (
-    <main className="min-h-screen p-8 pb-28">
-      <div className="mx-auto max-w-2xl space-y-6">
-        <header className="flex items-center justify-between">
-          <h1 className="font-serif text-3xl text-terracotta-700">Edit item</h1>
-          <Link href="/wardrobe">
-            <Button variant="outline">Back</Button>
-          </Link>
-        </header>
+    <main className="min-h-screen px-[22px] pt-2 pb-[120px]">
+      <div className="mx-auto max-w-2xl">
+        <ScreenHeader title="Edit item" backHref="/wardrobe" backLabel="Back to Wardrobe" />
 
         <Card>
           <CardHeader>
@@ -61,12 +55,7 @@ export default async function EditItemPage({
           </CardContent>
         </Card>
 
-        <form action={deleteItemAction}>
-          <input type="hidden" name="id" value={item.id} />
-          <Button type="submit" variant="outline">
-            Delete this item
-          </Button>
-        </form>
+        <DeleteItemButton id={item.id} />
       </div>
     </main>
   )

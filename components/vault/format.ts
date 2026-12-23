@@ -2,6 +2,8 @@
 // mortgage module to respect the spec's module-boundary rule (§3.2): modules
 // must not import from each other.
 
+import { todayKey } from '@/lib/today'
+
 const zarFormatter = new Intl.NumberFormat('en-ZA', {
   style: 'currency',
   currency: 'ZAR',
@@ -32,16 +34,15 @@ export function formatDate(iso: string | null | undefined): string {
  * Whole days from today (Africa/Johannesburg) until the given ISO date.
  * Negative when the date is in the past, null for missing/invalid input.
  */
-export function daysUntil(iso: string | null | undefined): number | null {
+export function daysUntil(
+  iso: string | null | undefined,
+  now: Date = new Date(),
+): number | null {
   if (!iso) return null
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return null
-  const today = new Date()
   // Compare calendar days, not wall-clock instants.
-  const startOfDay = (x: Date) =>
-    Date.UTC(x.getFullYear(), x.getMonth(), x.getDate())
-  const diffMs = startOfDay(d) - startOfDay(today)
-  return Math.round(diffMs / 86_400_000)
+  const target = Date.parse(`${iso.slice(0, 10)}T00:00:00Z`)
+  if (Number.isNaN(target)) return null
+  return Math.round((target - Date.parse(`${todayKey(now)}T00:00:00Z`)) / 86_400_000)
 }
 
 /** A short human label for an upcoming/past expiry, e.g. "in 12 days", "expired". */

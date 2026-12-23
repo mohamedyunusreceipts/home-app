@@ -34,6 +34,15 @@ describe('computeTickOff — pure tick-off logic', () => {
     expect(patch.next_due).toBe('2026-07-10')
   })
 
+  it('counts from the current due date, not from when it was done', () => {
+    expect(computeTickOff('FREQ=MONTHLY', 'user-1', now, '2026-06-20').next_due).toBe('2026-07-20')
+  })
+
+  it('uses the South African date just after midnight', () => {
+    const at = new Date('2026-06-25T22:30:00.000Z') // 00:30 on the 26th
+    expect(computeTickOff('FREQ=DAILY', 'user-1', at, '2026-06-26').next_due).toBe('2026-06-27')
+  })
+
   it('does not throw on an unparseable rule — leaves next_due null', () => {
     const patch = computeTickOff('NOT-AN-RRULE', 'user-1', now)
     expect(patch.next_due).toBeNull()

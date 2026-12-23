@@ -26,7 +26,7 @@ export function ScreenHeader({
         <Link
           href={backHref}
           aria-label={backLabel}
-          className="-ml-1 flex h-9 w-9 items-center justify-center rounded-full text-[#8a7163] transition-colors hover:bg-cream-200"
+          className="-ml-2.5 flex size-11 items-center justify-center rounded-full text-[#8a7163] transition-colors hover:bg-cream-200"
         >
           <svg
             width="24"

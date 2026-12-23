@@ -1,9 +1,8 @@
-import Link from 'next/link'
 import { headers } from 'next/headers'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
+import { ScreenHeader } from '@/components/shell/screen-header'
 import { FeedCard } from '@/components/calendar/feed-card'
 
 export default async function CalendarSettingsPage() {
@@ -23,16 +22,9 @@ export default async function CalendarSettingsPage() {
   const origin = process.env.APP_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? `${proto}://${host}`
 
   return (
-    <main className="min-h-screen p-4 sm:p-8">
-      <div className="mx-auto max-w-2xl space-y-6">
-        <header className="flex items-center justify-between">
-          <h1 className="font-serif text-3xl text-terracotta-700">Calendar feed</h1>
-          <Link href="/calendar">
-            <Button variant="outline" size="sm">
-              Back to calendar
-            </Button>
-          </Link>
-        </header>
+    <main className="min-h-screen px-[22px] pt-2 pb-[120px]">
+      <div className="mx-auto max-w-2xl">
+        <ScreenHeader title="Calendar feed" backHref="/calendar" backLabel="Back to Calendar" />
 
         <Card>
           <CardHeader>
@@ -45,7 +37,7 @@ export default async function CalendarSettingsPage() {
               Add this read-only feed to iOS Calendar, Google Calendar or any app that
               supports iCal subscriptions. It shows your bills, chores, meals, trips,
               birthdays, maintenance and manual events. The link contains a secret token —
-              if it ever leaks, rotate it below to invalidate the old one.
+              if it ever leaks, replace it below and the old one stops working.
             </p>
             <FeedCard initialToken={feed?.token ?? null} origin={origin} />
           </CardContent>

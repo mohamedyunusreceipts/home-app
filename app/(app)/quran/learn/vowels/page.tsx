@@ -13,11 +13,11 @@ export default async function VowelsLessonPage() {
   return (
     <main className="min-h-screen px-[22px] pt-2 pb-[120px]">
       <div className="mx-auto max-w-2xl">
-        <ScreenHeader title="Vowels &amp; sounds" />
+        <ScreenHeader title="Vowels &amp; sounds" backHref="/quran" backLabel="Back to Qur’an" />
 
         <section className="mb-3 rounded-[20px] bg-[#C77B5C] p-[18px] text-cream-50">
-          <p className="text-[11px] font-semibold tracking-[0.07em] text-cream-50/85 uppercase">
-            Level 2 · Ḥarakāt
+          <p className="text-[14px] font-semibold text-cream-50/85">
+            Vowel chart
           </p>
           <p className="mt-1.5 text-[14px] leading-relaxed text-cream-50/95">
             Arabic letters carry small marks that set the vowel sound. Below, each mark is
@@ -25,8 +25,8 @@ export default async function VowelsLessonPage() {
           </p>
         </section>
 
-        <p className="mb-3 rounded-[14px] border border-cream-300 bg-cream-100/60 px-4 py-2.5 text-[12px] text-[#8a7163]">
-          Audio for individual sounds is coming soon; use the transliteration as a guide.
+        <p className="mb-3 rounded-[14px] border border-cream-300 bg-cream-100/60 px-4 py-2.5 text-[14px] text-[#8a7163]">
+          To practise these and hear them in words, open lessons 8 to 14.
         </p>
 
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -38,7 +38,7 @@ export default async function VowelsLessonPage() {
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <p className="text-[14px] font-semibold text-terracotta-900">{h.name}</p>
-                  <p className="text-[13px] text-[#8a7163]" dir="rtl" lang="ar">
+                  <p className="text-[14px] text-[#8a7163]" dir="rtl" lang="ar">
                     {h.arabicName}
                   </p>
                 </div>
@@ -50,10 +50,10 @@ export default async function VowelsLessonPage() {
                   >
                     {h.sample}
                   </p>
-                  <p className="mt-1 text-[13px] italic text-[#8a7163]">{h.translit}</p>
+                  <p className="mt-1 text-[14px] italic text-[#8a7163]">{h.translit}</p>
                 </div>
               </div>
-              <p className="mt-3 border-t border-[#F2EBDF] pt-3 text-[13px] leading-relaxed text-terracotta-900">
+              <p className="mt-3 border-t border-[#F2EBDF] pt-3 text-[14px] leading-relaxed text-terracotta-900">
                 {h.explanation}
               </p>
             </div>

@@ -3,19 +3,17 @@ import Link from 'next/link'
 /**
  * Wardrobe chip tab row (Focus Timeline redesign, README §7).
  *
- * Four chips — Items / Outfits / Laundry / Packing — wired to the existing
- * wardrobe sub-routes. Active chip = sage #7A9B7A / white; inactive chips =
+ * One chip per wardrobe sub-route; the row scrolls sideways on a phone. Active chip = sage #7A9B7A / white; inactive chips =
  * #F1F5F1 / #5F8160. The caller passes the active href so the right chip lights.
- *
- * (The remaining wardrobe surfaces — partner, occasions, preferences — are
- * still reachable via their routes; only the four primary chips are shown here
- * to match the redesign.)
  */
 const TABS: { href: string; label: string }[] = [
   { href: '/wardrobe', label: 'Items' },
   { href: '/wardrobe/generator', label: 'Outfits' },
+  { href: '/wardrobe/occasions', label: 'Saved' },
   { href: '/wardrobe/laundry', label: 'Laundry' },
   { href: '/wardrobe/packing', label: 'Packing' },
+  { href: '/wardrobe/partner', label: 'Partner' },
+  { href: '/wardrobe/preferences', label: 'Sizes' },
 ]
 
 export function WardrobeTabs({ active }: { active: string }) {
