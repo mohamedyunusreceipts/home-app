@@ -37,3 +37,9 @@ and the link's own location option are on. Switching a link off ends its access.
 `POST /api/car` with the same key reads the car now (up to a minute), then
 returns the same body plus `refresh` (`done`, `too_soon`, `failed` or `paused`)
 and `next_refresh_at`. The car is read at most once every 5 minutes.
+
+`POST /api/car/card` with `{"key": "car_…"}` as the body returns the same figures
+as ready text for a glasses dashboard card (`lib/car/card-text.ts`, copied from the
+glasses app). It never contacts the car. A wrong or switched-off key still gets
+200, with a "Not connected" card, because the glasses keep the last card after an
+error.
