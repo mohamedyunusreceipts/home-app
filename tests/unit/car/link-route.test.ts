@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
+import { carCard } from '@/lib/car/card-text'
 import { hashLinkKey, newLinkKey } from '@/lib/car/link-key'
 
 const key = newLinkKey()
@@ -89,5 +90,10 @@ describe('car card for the glasses', () => {
   it('answers 500 when Home itself has trouble', async () => {
     down = true
     expect((await card(JSON.stringify({ key }))).status).toBe(500)
+  })
+  it('adds the air line only when the car sends those values', () => {
+    const open4 = (reading: object) => carCard({ name: 'Car', reading }).open4
+    expect(open4({ inside_temp: null, outside_temp: 31, aircon_on: true, aircon_temp: 21 })).toBe('Inside -   Outside 31°C   Aircon on at 21°C')
+    expect(open4({ inside_temp: 24 })).toBe('')
   })
 })

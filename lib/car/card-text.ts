@@ -86,6 +86,14 @@ export function carCard(car: unknown, now: number = Date.now()): CarCard {
   const bar = (v: unknown) => { const n = num(v); return n === null ? NONE : String(+n.toFixed(1)); };
   const unit = str(t.unit) === 'kpa' ? 'kPa' : str(t.unit);
 
+  // Only what this car sends, and nothing at all from a reading of before these were added.
+  const deg = (v: unknown) => { const n = num(v); return n === null ? NONE : `${Math.round(n)}°C`; };
+  const set = num(r.aircon_temp);
+  const air = [
+    num(r.outside_temp) === null ? '' : `Outside ${deg(r.outside_temp)}`,
+    r.aircon_on === true ? `Aircon on${set === null ? '' : ` at ${deg(set)}`}` : r.aircon_on === false ? 'Aircon off' : '',
+  ].filter(Boolean);
+
   return fields(
     head,
     [both, `Range ${km(r.range_km)}`, charging, '', locks, shortShut, many],
@@ -93,7 +101,7 @@ export function carCard(car: unknown, now: number = Date.now()): CarCard {
       `${both}   Range ${km(r.range_km)}`,
       `On battery ${km(r.electric_range_km)}   On fuel ${km(r.fuel_range_km)}`,
       charge === 'charging' && kw !== null ? `${charging}   ${+kw.toFixed(1)} kW` : charging,
-      '',
+      air.length ? [`Inside ${deg(r.inside_temp)}`, ...air].join('   ') : '',
       [locks, shut].filter(Boolean).join('   '),
       `Tyres front ${bar(t.front_left)}, ${bar(t.front_right)}   rear ${bar(t.rear_left)}, ${bar(t.rear_right)} ${unit}`.trimEnd(),
       warnings?.length ? `${many}: ${warnings.map(cap).join(', ')}` : many,
