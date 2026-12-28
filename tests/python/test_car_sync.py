@@ -10,6 +10,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 from pybyd import BydApiError, BydAuthenticationError
+from pybyd.models.hvac import HvacStatus
 from pybyd.models.realtime import VehicleRealtimeData
 from pybyd.session import Session
 
@@ -32,7 +33,7 @@ class FakeStore:
     async def save_location(self, car, gps, now): self.places.append((gps.latitude, gps.longitude))
 
 
-def client(log, fail=None):
+def client(log, fail=None, air=None):
     class Fake:
         def __init__(self, config):
             assert config.control_pin is None and not config.mqtt_enabled
@@ -49,14 +50,17 @@ def client(log, fail=None):
             log.append("read")
             return VehicleRealtimeData.model_validate({"elecPercent": 60, "oilPercent": 50, "leftFrontDoor": 0, "trunkLid": 1, "leftFrontDoorLock": 2, "abs": 1})
         async def get_energy_consumption(self, vin): raise BydApiError("no", code="1")
+        async def get_hvac_status(self, vin):
+            if air is None: raise BydApiError("not supported", code="1")
+            return HvacStatus.model_validate(air)
         async def get_gps_info(self, vin, **k):
             log.append("gps")
             return types.SimpleNamespace(latitude=-1.5, longitude=2.5, gps_timestamp=None)
     return Fake
 
 
-def run(store, log, fail=None):
-    return asyncio.run(car_sync.check(store, client(log, fail)))
+def run(store, log, fail=None, air=None):
+    return asyncio.run(car_sync.check(store, client(log, fail, air)))
 
 
 class CarSync(unittest.TestCase):
@@ -69,6 +73,20 @@ class CarSync(unittest.TestCase):
         self.assertIsNone(reading["open_windows"])  # not reported is not the same as closed
         self.assertNotIn("SECRETVIN", json.dumps(store.updates))
         self.assertEqual(log, ["login", "read"])  # location is off, so it is never asked for
+
+    def test_aircon_and_air(self):
+        keys = ("outside_temp", "inside_pm25", "outside_pm25", "aircon_on", "aircon_temp")
+        def read(air):
+            store = FakeStore()
+            self.assertEqual(run(store, [], air=air), {"checked": True, "ok": True})
+            return tuple(store.updates[0]["reading"][k] for k in keys)
+        sent = {"tempOutCar": 24, "pm": 12, "pm25StateOutCar": 30, "status": 1, "mainSettingTempNew": 21.5}
+        self.assertEqual(read({"statusNow": sent}), (24, 12, 30, True, 21.5))
+        self.assertFalse(read({"statusNow": {**sent, "status": 2}})[3])
+        # BYD's "no data" values, and a car that doesn't support this, are blank rather than wrong.
+        none = {"tempOutCar": -129, "pm": -1, "pm25StateOutCar": 0, "status": -1, "mainSettingTempNew": 0}
+        self.assertEqual(read({"statusNow": none}), (None,) * 5)
+        self.assertEqual(read(None), (None,) * 5)
 
     def test_location_only_when_switched_on(self):
         store, log = FakeStore(location_on=True), []

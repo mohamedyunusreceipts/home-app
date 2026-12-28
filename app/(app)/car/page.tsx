@@ -2,7 +2,7 @@ import { ScreenHeader } from '@/components/shell/screen-header'
 import { Banner, Page, Panel, Tile } from '@/components/money/blocks'
 import { requireHousehold } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
-import { ago, chargingText, isStale, km, needsAttention, percent, type CarReading } from '@/lib/car/reading'
+import { ago, airRows, chargingText, isStale, km, needsAttention, percent, type CarReading } from '@/lib/car/reading'
 import { CarSettings, TryAgain } from './car-settings'
 
 interface CarRow {
@@ -108,7 +108,7 @@ function Reading({ r, readAt }: { r: CarReading; readAt: string }) {
     ['Doors', r.locked === null ? null : r.locked ? 'Locked' : 'Unlocked'],
     ['Windows', r.open_windows === null ? null : r.open_windows.length ? `Open: ${r.open_windows.join(', ')}` : 'Closed'],
     ['Odometer', r.odometer_km === null ? null : km(r.odometer_km)],
-    ['Inside temperature', r.inside_temp === null ? null : `${Math.round(r.inside_temp)} °C`],
+    ...airRows(r),
     ['Average electricity use', r.electric_use === null ? null : `${r.electric_use} ${r.electric_use_unit ?? ''}`.trim()],
     ['Average fuel use', r.fuel_use === null ? null : `${r.fuel_use} ${r.fuel_use_unit ?? ''}`.trim()],
   ]
