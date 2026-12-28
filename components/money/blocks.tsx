@@ -105,6 +105,7 @@ export function LinkRow({ href, label, note }: { href: string; label: string; no
   return (
     <Link
       href={href}
+      prefetch
       className="flex min-h-[56px] items-center justify-between gap-4 rounded-[16px] border border-cream-300 bg-cream-50 px-[18px] py-3 hover:bg-cream-100"
     >
       <span className="min-w-0">

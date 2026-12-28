@@ -22,6 +22,7 @@ const amiri = Amiri({
   weight: ['400', '700'],
   variable: '--font-amiri',
   display: 'swap',
+  preload: false, // only the Qur'an screens need it
 })
 
 export const metadata: Metadata = {

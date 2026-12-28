@@ -58,5 +58,6 @@ export async function leaveHouseholdAction(): Promise<{ error: string }> {
 export async function signOutAction() {
   const supabase = await createClient()
   await supabase.auth.signOut()
+  revalidatePath('/', 'layout') // drop every screen kept in memory
   redirect('/sign-in')
 }

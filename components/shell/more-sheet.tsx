@@ -25,6 +25,7 @@ export function MoreSheet() {
                   <Link
                     key={i.href}
                     href={i.href}
+                    prefetch
                     onClick={closeSheet}
                     className="flex min-h-[76px] flex-col items-center justify-center gap-1.5 rounded-2xl border border-cream-300 bg-cream-50 px-1 text-center text-[13px] font-semibold text-terracotta-900"
                   >

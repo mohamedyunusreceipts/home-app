@@ -1,5 +1,6 @@
 import { requireHousehold } from '@/lib/auth/redirects'
 import { PushSync } from '@/components/shell/push-sync'
+import { ResumeRefresh } from '@/components/shell/resume-refresh'
 import { ShellProvider } from '@/components/shell/shell-context'
 
 /**
@@ -21,6 +22,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <div className="min-h-screen bg-background">
       <PushSync />
+      <ResumeRefresh />
       <ShellProvider>
         {/* Desktop offset for the fixed sidebar; mobile bottom space clears the
             floating pill nav. Pages render their own <main>. */}

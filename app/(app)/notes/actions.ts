@@ -29,17 +29,19 @@ export async function saveNote(fd: FormData): Promise<ActionResult> {
     if (error) return { error: `Could not save: ${error.message}` }
     if (!data?.length) return { error: 'Only the person who wrote it can change it.' }
   } else {
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('love_notes')
       .insert({ ...row, household_id: householdId, from_user_id: user.id })
+      .select('id')
+      .single()
     if (error) return { error: `Could not save: ${error.message}` }
-    await tellPartner(user.id, householdId, title)
+    await tellPartner(user.id, householdId, title, data.id)
   }
   revalidatePath('/notes')
   return { success: true }
 }
 
-async function tellPartner(userId: string, householdId: string, title: string) {
+async function tellPartner(userId: string, householdId: string, title: string, noteId: string) {
   try {
     const supabase = await createClient()
     const { data: members } = await supabase
@@ -57,8 +59,8 @@ async function tellPartner(userId: string, householdId: string, title: string) {
         topic: 'partner',
         title: `${me ?? 'Your partner'} wrote you a note 💌`,
         body: title || 'Tap to read it.',
-        link: '/notes',
-        tag: `note-${Date.now()}`,
+        link: `/notes?note=${noteId}`,
+        tag: `note-${noteId}`,
       })
     }
   } catch (err) {

@@ -1,14 +1,20 @@
+import { cache } from 'react'
 import { createClient } from '@/lib/supabase/server'
-import type { User } from '@supabase/supabase-js'
+
+export interface CurrentUser {
+  id: string
+  email?: string
+}
 
 /**
- * Returns the currently signed-in Supabase user, or null if not signed in.
- * Reads the session from the cookies attached to the current request.
+ * Returns the currently signed-in user, or null if not signed in. Checks the
+ * session token's signature here instead of asking the auth server each time,
+ * and only once per request however many components ask.
  * Server-only — do not call from client components.
  */
-export async function getCurrentUser(): Promise<User | null> {
+export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const supabase = await createClient()
-  const { data, error } = await supabase.auth.getUser()
-  if (error || !data.user) return null
-  return data.user
-}
+  const { data, error } = await supabase.auth.getClaims()
+  if (error || !data?.claims.sub) return null
+  return { id: data.claims.sub, email: data.claims.email }
+})

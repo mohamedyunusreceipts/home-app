@@ -17,6 +17,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: '/food', label: 'Food', group: 'Every day', bar: true, icon: 'M5 3v8a3 3 0 0 0 6 0V3M8 3v18M16 3c-1.5 0-3 1.5-3 5s1.5 5 3 5v8' },
   { href: '/home', label: 'House', group: 'Every day', icon: 'M3 11.5 12 4l9 7.5M5 10v10h14V10M9 20v-6h6v6' },
   { href: '/calendar', label: 'Calendar', group: 'Every day', icon: 'M4 5h16v16H4zM4 9h16M8 3v4M16 3v4' },
+  { href: '/car', label: 'Car', group: 'Every day', icon: 'M5 11l1.6-4.4A2.4 2.4 0 0 1 8.9 5h6.2a2.4 2.4 0 0 1 2.3 1.6L19 11M4 11h16v6H4zM6 17v2M18 17v2M7.5 14h.01M16.5 14h.01' },
   { href: '/mortgage', label: 'Bond', group: 'Every day', icon: 'M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6' },
   { href: '/reminders', label: 'Reminders', group: 'Together', icon: 'M9 11l3 3 8-8M20 12v7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h10' },
   { href: '/notes', label: 'Notes', group: 'Together', icon: 'M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.2 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z' },
