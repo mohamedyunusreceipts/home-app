@@ -72,6 +72,12 @@ def within(value, low, high):
 def to_reading(data, energy=None, air=None):
     total = getattr(energy, "cumulative_energy_consumption", None)
     running = name(getattr(air, "status", None)) or name(data.air_run_state)
+    outside = within(getattr(air, "temp_out_car", None), -40, 60)
+    inside_pm = within(getattr(air, "pm", None), 1, 999)
+    outside_pm = within(getattr(air, "pm25_state_out_car", None), 1, 999)
+    set_to = within(getattr(air, "main_setting_temp_new", None), 10, 40)
+    if outside == 0 and running is None and not (inside_pm or outside_pm or set_to):
+        outside = None  # an empty answer comes back as 0 degrees
     return {
         "battery": data.elec_percent,
         "fuel": data.oil_percent,
@@ -95,11 +101,11 @@ def to_reading(data, energy=None, air=None):
         },
         "warnings": [label for field, label in WARNINGS.items() if (getattr(data, field) or 0) > 0],
         "inside_temp": data.temp_in_car if data.temp_in_car is not None else getattr(air, "temp_in_car", None),
-        "outside_temp": within(getattr(air, "temp_out_car", None), -40, 60),
-        "inside_pm25": within(getattr(air, "pm", None), 1, 999),
-        "outside_pm25": within(getattr(air, "pm25_state_out_car", None), 1, 999),
+        "outside_temp": outside,
+        "inside_pm25": inside_pm,
+        "outside_pm25": outside_pm,
         "aircon_on": None if running is None else running == "on",
-        "aircon_temp": within(getattr(air, "main_setting_temp_new", None), 10, 40),
+        "aircon_temp": set_to,
         "electric_use": getattr(total, "avg_ev_consumption", None),
         "electric_use_unit": getattr(total, "ev_unit", None) or None,
         "fuel_use": getattr(total, "avg_oil_consumption", None),

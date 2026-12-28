@@ -87,6 +87,9 @@ class CarSync(unittest.TestCase):
         none = {"tempOutCar": -129, "pm": -1, "pm25StateOutCar": 0, "status": -1, "mainSettingTempNew": 0}
         self.assertEqual(read({"statusNow": none}), (None,) * 5)
         self.assertEqual(read(None), (None,) * 5)
+        # An otherwise empty answer reports 0 degrees; with real values beside it, 0 is a cold day.
+        self.assertEqual(read({"statusNow": {"tempOutCar": 0}}), (None,) * 5)
+        self.assertEqual(read({"statusNow": {**sent, "tempOutCar": 0}})[0], 0)
 
     def test_location_only_when_switched_on(self):
         store, log = FakeStore(location_on=True), []
