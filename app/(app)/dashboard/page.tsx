@@ -4,6 +4,7 @@ import { formatZarRounded } from '@/components/money/format'
 import { TodayTimeline } from '@/components/dashboard/today-timeline'
 import { HeaderBell } from '@/components/shell/header-bell'
 import { RemindersNotice } from '@/components/dashboard/reminders-notice'
+import { CarCard } from '@/components/dashboard/car-card'
 import type { RecurringTable } from '@/components/home/map'
 import {
   autoPaysToday,
@@ -302,7 +303,12 @@ export default async function DashboardPage() {
       avatars={avatars}
       items={items}
       bell={<HeaderBell />}
-      notice={<RemindersNotice userId={user.id} householdId={householdId} />}
+      notice={
+        <>
+          <RemindersNotice userId={user.id} householdId={householdId} />
+          <CarCard householdId={householdId} />
+        </>
+      }
     />
   )
 }

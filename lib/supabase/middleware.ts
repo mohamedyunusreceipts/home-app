@@ -20,6 +20,8 @@ export async function updateSession(request: NextRequest) {
     },
   })
 
-  await supabase.auth.getUser()
+  // Renews the session cookie when it has expired. Otherwise the token is checked
+  // here, without a trip to the auth server on every screen.
+  await supabase.auth.getClaims().catch((err: unknown) => console.error('[auth] session check failed:', err))
   return response
 }

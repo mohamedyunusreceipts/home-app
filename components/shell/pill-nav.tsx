@@ -22,7 +22,7 @@ export function PillNav() {
   const link = (i: (typeof bar)[number]) => {
     const active = isActive(pathname, i.href)
     return (
-      <Link key={i.href} href={i.href} aria-current={active ? 'page' : undefined} className={`${item} ${colours(active)}`}>
+      <Link key={i.href} href={i.href} prefetch aria-current={active ? 'page' : undefined} className={`${item} ${colours(active)}`}>
         <NavIcon d={i.icon} />
         {i.label}
       </Link>

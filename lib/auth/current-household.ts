@@ -1,3 +1,4 @@
+import { cache } from 'react'
 import { createClient } from '@/lib/supabase/server'
 
 /**
@@ -7,9 +8,9 @@ import { createClient } from '@/lib/supabase/server'
  *
  * The RLS policies on household_members ensure the user only sees their own row.
  * If the query returns multiple rows (shouldn't happen — one user per household in v1),
- * returns the first.
+ * returns the first. Looked up once per request.
  */
-export async function getCurrentHouseholdId(): Promise<string | null> {
+export const getCurrentHouseholdId = cache(async (): Promise<string | null> => {
   const supabase = await createClient()
   const { data, error } = await supabase
     .from('household_members')
@@ -18,4 +19,4 @@ export async function getCurrentHouseholdId(): Promise<string | null> {
     .maybeSingle()
   if (error || !data) return null
   return data.household_id
-}
+})

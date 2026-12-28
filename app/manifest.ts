@@ -20,7 +20,8 @@ export default function manifest(): MetadataRoute.Manifest {
     name: 'Home',
     short_name: 'Home',
     description: 'Shared home management for couples',
-    start_url: '/',
+    id: '/', // unchanged, so phones keep treating this as the same app
+    start_url: '/dashboard',
     display: 'standalone',
     background_color: '#FAF6EF',
     theme_color: '#C77B5C',

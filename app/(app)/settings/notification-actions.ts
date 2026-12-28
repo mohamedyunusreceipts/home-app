@@ -1,5 +1,6 @@
 'use server'
 
+import { revalidatePath } from 'next/cache'
 import { requireUser } from '@/lib/auth/redirects'
 import { createClient } from '@/lib/supabase/server'
 
@@ -13,5 +14,7 @@ export async function setNotificationPref(key: PrefKey, on: boolean): Promise<{ 
   const { error } = await supabase
     .from('notification_prefs')
     .upsert({ user_id: user.id, [key]: on, updated_at: new Date().toISOString() })
-  return error ? { error: `Could not save: ${error.message}` } : { success: true }
+  if (error) return { error: `Could not save: ${error.message}` }
+  revalidatePath('/settings')
+  return { success: true }
 }

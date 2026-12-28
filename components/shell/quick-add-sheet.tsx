@@ -24,6 +24,7 @@ export function QuickAddSheet() {
           <Link
             key={i.label}
             href={i.href}
+            prefetch
             onClick={closeSheet}
             className="flex min-h-[64px] items-center gap-3 rounded-[18px] border border-cream-300 bg-cream-50 px-4 text-[15px] font-semibold text-terracotta-900"
           >
