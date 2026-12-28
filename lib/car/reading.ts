@@ -23,6 +23,12 @@ export interface CarReading {
   }
   warnings: string[]
   inside_temp: number | null
+  // Not in readings saved before these were added.
+  outside_temp?: number | null
+  inside_pm25?: number | null // fine dust in the air
+  outside_pm25?: number | null
+  aircon_on?: boolean | null
+  aircon_temp?: number | null // what it is set to
   electric_use: number | null
   electric_use_unit: string | null
   fuel_use: number | null
@@ -68,6 +74,21 @@ export function chargingText(r: CarReading): string | null {
     default:
       return null
   }
+}
+
+const degrees = (n: number | null | undefined) => (n == null ? null : `${Math.round(n)} °C`)
+
+/** Temperatures, air quality and aircon as label and value; only what the car reported. */
+export function airRows(r: CarReading): [string, string][] {
+  const set = degrees(r.aircon_temp)
+  const rows: [string, string | null][] = [
+    ['Inside temperature', degrees(r.inside_temp)],
+    ['Outside temperature', degrees(r.outside_temp)],
+    ['Air quality inside', r.inside_pm25 == null ? null : `PM2.5: ${Math.round(r.inside_pm25)}`],
+    ['Air quality outside', r.outside_pm25 == null ? null : `PM2.5: ${Math.round(r.outside_pm25)}`],
+    ['Aircon', r.aircon_on == null ? null : !r.aircon_on ? 'Off' : set ? `On, set to ${set}` : 'On'],
+  ]
+  return rows.filter((row): row is [string, string] => row[1] !== null)
 }
 
 /** Anything worth walking back to the car for. */

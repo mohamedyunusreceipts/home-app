@@ -64,8 +64,14 @@ def is_open(data, parts):
     return [label for label, state in states.items() if state == "open"]
 
 
-def to_reading(data, energy=None):
+def within(value, low, high):
+    """The number, or None when it is missing or one of BYD's "no data" values."""
+    return value if value is not None and low <= value <= high else None
+
+
+def to_reading(data, energy=None, air=None):
     total = getattr(energy, "cumulative_energy_consumption", None)
+    running = name(getattr(air, "status", None)) or name(data.air_run_state)
     return {
         "battery": data.elec_percent,
         "fuel": data.oil_percent,
@@ -88,7 +94,12 @@ def to_reading(data, energy=None):
             "unit": name(data.tire_press_unit),
         },
         "warnings": [label for field, label in WARNINGS.items() if (getattr(data, field) or 0) > 0],
-        "inside_temp": data.temp_in_car,
+        "inside_temp": data.temp_in_car if data.temp_in_car is not None else getattr(air, "temp_in_car", None),
+        "outside_temp": within(getattr(air, "temp_out_car", None), -40, 60),
+        "inside_pm25": within(getattr(air, "pm", None), 1, 999),
+        "outside_pm25": within(getattr(air, "pm25_state_out_car", None), 1, 999),
+        "aircon_on": None if running is None else running == "on",
+        "aircon_temp": within(getattr(air, "main_setting_temp_new", None), 10, 40),
         "electric_use": getattr(total, "avg_ev_consumption", None),
         "electric_use_unit": getattr(total, "ev_unit", None) or None,
         "fuel_use": getattr(total, "avg_oil_consumption", None),
@@ -200,8 +211,12 @@ async def check(store, make_client=BydClient, gap=MIN_GAP):
                 energy = await client.get_energy_consumption(vin)
             except BydApiError:
                 energy = None  # nice to have
+            try:
+                air = await client.get_hvac_status(vin)
+            except BydApiError:
+                air = None  # nice to have
             await store.update_car(
-                car, {"reading": to_reading(data, energy), "read_at": now.isoformat(), "problem": None}
+                car, {"reading": to_reading(data, energy, air), "read_at": now.isoformat(), "problem": None}
             )
             if car["location_on"]:
                 try:

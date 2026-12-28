@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ago, chargingText, isStale, km, needsAttention, percent, type CarReading } from '@/lib/car/reading'
+import { ago, airRows, chargingText, isStale, km, needsAttention, percent, type CarReading } from '@/lib/car/reading'
 import { hashLinkKey, newLinkKey } from '@/lib/car/link-key'
 
 const reading = (over: Partial<CarReading> = {}): CarReading => ({
@@ -34,6 +34,16 @@ describe('car reading', () => {
     expect(needsAttention(reading({ ...open, power: 'on' }))).toEqual([])
     expect(needsAttention(reading({ power: 'on', warnings: ['ABS brakes'] }))).toEqual(['Warning light: ABS brakes'])
     expect(needsAttention(reading({ locked: null }))).toEqual([])
+  })
+
+  it('shows air and aircon only when the car reports them', () => {
+    expect(airRows(reading())).toEqual([])
+    expect(airRows(reading({ outside_temp: -0.6, inside_pm25: 12, aircon_on: true, aircon_temp: 21.5 }))).toEqual([
+      ['Outside temperature', '-1 °C'],
+      ['Air quality inside', 'PM2.5: 12'],
+      ['Aircon', 'On, set to 22 °C'],
+    ])
+    expect(airRows(reading({ aircon_on: false, aircon_temp: 22 }))).toEqual([['Aircon', 'Off']])
   })
 
   it('describes charging', () => {
